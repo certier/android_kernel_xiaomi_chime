@@ -38,6 +38,19 @@ Research links reviewed:
 
 The reviewed sources show active Android compatibility work staying on the 4.19 downstream family, while mainline Linux work is separate. Research to date has not established a complete, Android-bootable 5.10-or-newer SM6115 kernel with the required vendor drivers and device integration. The existence of a separate SM6115 mainline 6.10 tree is useful for hardware-driver research, but it does not establish Android vendor HAL, module, SELinux, boot-image, or firmware compatibility.
 
+## Updated downstream maintenance reference (2026-12-13)
+
+The current tree is marked `-cip131`. The official CIP 4.19 archive now publishes `4.19.325-cip137` (13 November 2026), and the GreenForce SM6115/chime-family `qti-perf` branch contains a merge of tag `v4.19.325-cip137` on 26 November 2026:
+
+- [Official CIP 4.19 release archive](https://www.kernel.org/pub/linux/kernel/projects/cip/4.19/)
+- [CIP maintenance project and support schedule](https://cip-project.org/about/linux-kernel-core-packages)
+- [GreenForce SM6115/chime-family kernel](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/tree/qti-perf)
+- [GreenForce CIP 137 merge commit](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/commit/a8fd06e62504fffeb118cad02725dfde13f489cb)
+
+The GreenForce merge contains generic maintenance fixes, including ARM64 early mapping/hibernate fixes and Qualcomm clock/GDSC/BAM-DMA fixes. It is a valuable audit reference because it is a related SM6115 downstream tree, but it is not an automatic drop-in merge: its Android branch base differs from this crDroid/Valeryn-derived source. Review and port relevant patches individually, then compile and test. **Do not change `localversion-cip` from `-cip131` to `-cip137` unless the corresponding source changes are actually present.**
+
+CIP describes its 4.19 SLTS maintenance horizon through January 2029. This gives the existing 4.19 vendor-kernel line a continuing upstream-maintenance reference, but does not itself guarantee Android driver or device stability.
+
 ## Engineering rules
 
 1. Keep the existing `16.0` branch untouched.
