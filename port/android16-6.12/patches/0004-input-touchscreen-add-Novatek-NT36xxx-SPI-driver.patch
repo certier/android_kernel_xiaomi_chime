@@ -25,7 +25,7 @@ index 9b9ae8a..267481b 100644
 @@ -701,6 +701,22 @@ config TOUCHSCREEN_NOVATEK_NVT_TS
  	  To compile this driver as a module, choose M here: the
  	  module will be called novatek-nvt-ts.
- 
+
 +config TOUCHSCREEN_NOVATEK_NT36XXX_SPI
 +	tristate "Novatek NT36xxx SPI (host-download) touchscreen"
 +	depends on SPI
@@ -48,7 +48,7 @@ index 9b9ae8a..267481b 100644
 @@ -1414,4 +1430,6 @@ config TOUCHSCREEN_HIMAX_HX83112B
  	  To compile this driver as a module, choose M here: the
  	  module will be called himax_hx83112b.
- 
+
 +source "drivers/input/touchscreen/novatek/Kconfig"
 +
  endif
@@ -2314,7 +2314,7 @@ index 0000000..f5f150f
 +
 +	if (ts->reset_gpio) {
 +		gpiod_set_consumer_name(ts->reset_gpio, "nt36xxx_reset");
-+		dev_info(dev, "reset-gpio: active_low=%d value=%d", 
++		dev_info(dev, "reset-gpio: active_low=%d value=%d",
 +			 gpiod_is_active_low(ts->reset_gpio),
 +			 gpiod_get_value_cansleep(ts->reset_gpio));
 +	}
@@ -3305,6 +3305,6 @@ index 0000000..36b62a3
 +MODULE_AUTHOR("Neil Armstrong <neil.armstrong@linaro.org>");
 +MODULE_AUTHOR("George Chan <gchan9527@gmail.com>");
 +MODULE_AUTHOR("lime port (mainline 7.2.3 adaptation)");
--- 
+--
 2.56.1
 
