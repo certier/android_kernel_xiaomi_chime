@@ -69,8 +69,12 @@ grep -Fqx "$TOUCH_ENTRY" "$TOUCH_MAKEFILE" || {
 # need to be re-added manually on newer kernel trees.
 PATCH="$PORT_DIR/patches/0001-arm64-dts-qcom-xiaomi-lime.patch"
 echo "Checking $PATCH"
-git -C "$SRC_DIR" apply --check --exclude='arch/arm64/boot/dts/qcom/Makefile' "$PATCH"
-git -C "$SRC_DIR" apply --exclude='arch/arm64/boot/dts/qcom/Makefile' "$PATCH"
+git -C "$SRC_DIR" apply --check \
+    --exclude='arch/arm64/boot/dts/qcom/Makefile' \
+    --exclude='Documentation/devicetree/bindings/arm/qcom.yaml' "$PATCH"
+git -C "$SRC_DIR" apply \
+    --exclude='arch/arm64/boot/dts/qcom/Makefile' \
+    --exclude='Documentation/devicetree/bindings/arm/qcom.yaml' "$PATCH"
 
 QCOM_DTS_MAKEFILE="$SRC_DIR/arch/arm64/boot/dts/qcom/Makefile"
 DTB_ENTRY='dtb-$(CONFIG_ARCH_QCOM) += sm6115-xiaomi-lime.dtb'
@@ -81,6 +85,51 @@ grep -Fqx "$DTB_ENTRY" "$QCOM_DTS_MAKEFILE" || {
     echo "ERROR: failed to register the SM6115 lime DTB in qcom/Makefile" >&2
     exit 1
 }
+
+# Android 6.12 moved the qcom.yaml insertion context. Add the board-compatible
+# pair as another item in the existing compatible.oneOf list, and verify it.
+QCOM_BINDINGS="$SRC_DIR/Documentation/devicetree/bindings/arm/qcom.yaml"
+python3 - "$QCOM_BINDINGS" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+marker = "              - xiaomi,lime\n          - const: qcom,sm6115"
+if marker not in text:
+    lines = text.splitlines(keepends=True)
+    compatible_index = next(
+        (i for i, line in enumerate(lines) if line.rstrip() == "  compatible:"),
+        None,
+    )
+    if compatible_index is None:
+        raise SystemExit("qcom.yaml has no properties.compatible section")
+    oneof_index = next(
+        (i for i in range(compatible_index + 1, len(lines))
+         if lines[i].rstrip() == "    oneOf:"),
+        None,
+    )
+    if oneof_index is None:
+        raise SystemExit("qcom.yaml compatible property has no oneOf list")
+    end_index = next(
+        (i for i in range(oneof_index + 1, len(lines))
+         if re.match(r"^  [A-Za-z0-9_-]+:", lines[i])),
+        len(lines),
+    )
+    block = [
+        "      - items:\n",
+        "          - enum:\n",
+        "              - xiaomi,lime\n",
+        "          - const: qcom,sm6115\n",
+    ]
+    lines[end_index:end_index] = block
+    path.write_text("".join(lines))
+text = path.read_text()
+if marker not in text:
+    raise SystemExit("failed to add xiaomi,lime / qcom,sm6115 compatible schema")
+print("Registered xiaomi,lime compatible in qcom.yaml")
+PY
 
 # Replace the older DTS bundled in patch 0001 with the complete current board
 # description, including display/touch, Bluetooth, audio and CAMSS nodes.
