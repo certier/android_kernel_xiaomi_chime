@@ -64,8 +64,8 @@ I reviewed the commits that explicitly name lime, chime, SM6115, Redmi 9T, or PO
 
 - [1bd286f](https://github.com/certier/android_kernel_xiaomi_chime/commit/1bd286fe6351f73486ce707be3a55e78be6fe8b6) adds Android FCM level 6 requirements. The build checks the required FCM symbols, including `USERFAULTFD`, `XFRM_MIGRATE`, `SONY_FF`, `CRYPTO_CHACHA20POLY1305`, `HAVE_MOVE_PMD`, `HAVE_MOVE_PUD`, and `TRACE_GPU_MEM`.
 - [f62bb1d](https://github.com/certier/android_kernel_xiaomi_chime/commit/f62bb1d88b389155e3f8fa1ad152ad44455514da) enables `CPU_FREQ_STAT` because Android's KernelCpuSpeedReader needs `time_in_state`. The 6.12 fragment now enables it, and the build fails if it is absent.
-- [3f39c72](https://github.com/certier/android_kernel_xiaomi_chime/commit/3f39c7208a9c2d3322c530fb1b1467432672a882) adds ST21NFC support. The port carries the driver and verifies its built-in or module output, with the I2C/GPIO interfaces adapted for 6.12.
-- [3a73a61](https://github.com/certier/android_kernel_xiaomi_chime/commit/3a73a61b0b3d9c894118550b29691c8e8c6953d4) enables Bluetooth for the device. The 6.12 fragment enables the QCA HCI UART path, and the DTS describes WCN3990 on UART3.
+- [3f39c72](https://github.com/certier/android_kernel_xiaomi_chime/commit/3f39c72089fd4b71e2df12a21a3058b42b6a467b) adds ST21NFC support. The port carries the driver and verifies its built-in or module output, with the I2C/GPIO interfaces adapted for 6.12.
+- [3a73a61](https://github.com/certier/android_kernel_xiaomi_chime/commit/3a73a61b047d3f34437f5fd4d0c76b4391a323ee) enables Bluetooth for the device. The 6.12 fragment enables the QCA HCI UART path, and the DTS describes WCN3990 on UART3.
 
 ### Device commits reviewed but not cherry-picked
 
