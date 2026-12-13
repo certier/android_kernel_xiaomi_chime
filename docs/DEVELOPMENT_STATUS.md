@@ -28,16 +28,17 @@ The source tree's `Makefile` reports `VERSION=4`, `PATCHLEVEL=19`, `SUBLEVEL=325
 
 Research links reviewed:
 
+- [Valeryn SM6115 Android 16 kernel](https://github.com/frstprjkt/valeryn_xiaomi_sm6115/tree/android16) — its `Makefile`, `vendor/bengal-perf_defconfig`, `vendor/xiaomi/lime.config`, and original `drivers/clk/qcom/gdsc.c` have the same Git blob IDs as this fork's `16.0` baseline. This confirms the working source is aligned with the Valeryn 4.19.325 tree used by the reported device build.
 - [crDroid chime device tree](https://github.com/crdroidandroid/android_device_xiaomi_chime/tree/16.0) — exact Android 16 board configuration.
+- [GreenForce SM6115/chime-family kernel](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/tree/qti-perf) — Android downstream reference with an official CIP137 merge; useful for checking maintenance patches, not a drop-in merge.
 - [Halium SM6115 kernel](https://github.com/halium-mi6115/kernel_xiaomi_sm6115/tree/halium) — also reports Linux 4.19.325.
-- [GreenForce SM6115/chime kernel](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115) — downstream Android kernel based on Linux 4.19.
-- [Hanikrnl / chime kernel](https://github.com/Dominium-Apum/kernel_xiaomi_chime) — another device-specific downstream 4.19 tree.
-- [SM6115 mainline Linux](https://github.com/sm6115-mainline/linux/tree/sm6115-kernel-v6.10.x) — a separate mainline Linux 6.10 development tree, not an Android vendor-kernel drop-in.
+- [Hanikrnl / chime kernel](https://github.com/Dominium-Apum/kernel_xiaomi_chime) — another device-specific downstream 4.19 tree. Its older `android` branch reports 4.19.157.
+- [SM6115 mainline Linux 6.10 tree](https://github.com/sm6115-mainline/linux/tree/sm6115-kernel-v6.10.x) — separate mainline Linux development, not an Android vendor-kernel drop-in.
+- [Redmi 9T / lime mainline Linux port](https://github.com/HJD-Dev365/lime-mainline) — its current README describes a postmarketOS mainline Linux 7.2.x bring-up. This is a separate Linux userspace and driver path, not an Android kernel replacement.
 - [Chime community kernel archive](https://sourceforge.net/projects/joes-android-builds/files/kernel/) — includes Android 16-labelled 4.19 packages.
 - [Chime community update channel](https://t.me/s/ChimeUpdatesBD) — published Valeryn 4.19.325 builds for earlier Android releases.
 
-The reviewed sources show active Android compatibility work staying on the 4.19 downstream family, while mainline Linux work is separate. Research to date has not established a complete, Android-bootable 5.10-or-newer SM6115 kernel with the required vendor drivers and device integration. The existence of a separate SM6115 mainline 6.10 tree is useful for hardware-driver research, but it does not establish Android vendor HAL, module, SELinux, boot-image, or firmware compatibility.
-
+The reviewed Android device kernels remain on the 4.19 downstream family. The separate 6.10/7.2 mainline projects are useful for hardware research but do not establish Android vendor HAL, module, SELinux, boot-image, or firmware compatibility. Repository searches have not established a complete Android-bootable 5.10-or-newer SM6115 kernel with the required vendor drivers and device integration.
 ## Updated downstream maintenance reference (2026-12-13)
 
 The current tree is marked `-cip131`. The official CIP 4.19 archive now publishes `4.19.325-cip137` (13 November 2026), and the GreenForce SM6115/chime-family `qti-perf` branch contains a merge of tag `v4.19.325-cip137` on 26 November 2026:
@@ -51,17 +52,23 @@ The GreenForce merge contains generic maintenance fixes, including ARM64 early m
 
 CIP describes its 4.19 SLTS maintenance horizon through January 2029. This gives the existing 4.19 vendor-kernel line a continuing upstream-maintenance reference, but does not itself guarantee Android driver or device stability.
 
-## Audited CIP137 backports applied on this work branch
+## Selected CIP137 backports applied on this work branch
 
-Commit `2e2f9b987c1f1fd9e9e5658b31e77e05ff47bb92` ports five narrowly scoped changes from the CIP137/GreenForce reference after checking the exact target functions against this tree:
+The [GreenForce CIP137 merge commit](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/commit/a8fd06e62504fffeb118cad02725dfde13f489cb) contains the exact upstream maintenance hunks below. They have been compared with this branch's original Valeryn-derived source before application:
 
-- `drivers/clk/qcom/common.c`: report `-ENOMEM` for failed fixed-clock/factor allocations.
-- `drivers/clk/qcom/gdsc.c`: propagate negative regmap/status-read errors instead of treating them as a successful powered state; remove genpd subdomains in reverse registration order.
-- `drivers/dma/qcom/bam_dma.c`: disable runtime-PM autosuspend before forced suspend during removal.
-- `drivers/cpufreq/cpufreq.c`: zero-initialize the policy CPU mask and initialize the policy rwsem before exposing its kobject.
-- `arch/arm64/include/asm/fixmap.h`: reserve the additional page required for unaligned early_ioremap ranges.
+- `drivers/clk/qcom/common.c`: return `-ENOMEM` when fixed-rate or fixed-factor clock allocation fails.
+- `drivers/clk/qcom/gdsc.c`: propagate negative regmap/status-read errors and remove generic power-domain subdomains in reverse registration order.
+- `drivers/cpufreq/cpufreq.c`: zero-initialize the policy CPU mask and initialize its rwsem before publishing the sysfs kobject.
+- `arch/arm64/include/asm/fixmap.h`: reserve one extra page so a 256 KiB early_ioremap request remains valid at an unaligned physical address.
 
-These are selected maintenance fixes, not a claim that the full CIP137 tag was merged. Their provenance is [GreenForce CIP137 merge](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/commit/a8fd06e62504fffeb118cad02725dfde13f489cb). The fixes still require successful CI compilation and runtime testing on the device before being called stable.
+The BAM-DMA hunk from the reference merge was removed from this work branch after checking the target `vendor/bengal-perf_defconfig`: `CONFIG_QCOM_BAM_DMA` is not enabled, so that driver is not built for this target. It is not part of the current branch diff. This is a selected backport set, not a full CIP137 merge; the kernel local version remains `cip131` until a complete, reviewed source update is made.
+
+### Build validation so far
+
+- CI run #9 compiled and linked `vmlinux` and generated `arch/arm64/boot/Image.gz`.
+- The job failed after compilation because the original packaging script incorrectly required at least one `.ko` file. The build log reported `MODPOST 0 modules`; the target config has no evidence of enabled loadable modules, and the reviewed device-tree `BoardConfig.mk` does not declare vendor kernel modules.
+- The build script has been updated to skip `modules_install` when the merged config contains no `=m` entries, while still failing if module options are enabled but no modules are installed.
+- A new workflow run is pending. No complete artifact has yet been confirmed, and no device boot or hardware test has occurred.
 
 ## Engineering rules
 
@@ -74,4 +81,4 @@ These are selected maintenance fixes, not a claim that the full CIP137 tag was m
 
 ## Current scope
 
-This branch adds a reproducible baseline build/validation path. It does not yet change kernel behaviour or claim a newer kernel version.
+This branch adds a reproducible Android 16 build/validation path and a selected set of verified CIP137 maintenance backports. It does not change the kernel release from Linux 4.19.325, does not relabel the tree as CIP137, and does not claim a newer 5.10+ Android kernel. No speculative performance tuning, boot-image repacking, flashable ZIP, or flashing is included. Stable status requires a reproducible complete build and on-device boot plus functional and rollback testing.
