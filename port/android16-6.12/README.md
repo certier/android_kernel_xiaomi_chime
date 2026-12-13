@@ -1,0 +1,83 @@
+# Redmi 9T Android 16 / Linux 6.12 port
+
+## Target selected
+
+This work branch is a real port experiment based on AOSP's Android 16 GKI
+common-kernel release line:
+
+- Source: https://android.googlesource.com/kernel/common
+- Branch: android16-6.12-2026-12
+- Published kernel version: 6.12.97
+- Device: Xiaomi Redmi 9T / lime / Qualcomm SM6115 (Bengal)
+
+This is deliberately not a version-string change to the 4.19 vendor tree.
+It builds a real 6.12 Android common kernel and compiles the Redmi 9T board
+description and device-specific drivers against that kernel.
+
+## Hardware port source
+
+The SM6115 device support is taken from
+https://github.com/HJD-Dev365/lime-mainline
+(main branch commit d2d30ca84a1d05c125dc8cada01061551d56e9e7).
+
+That project documents a mainline Linux 7.2.3 postmarketOS system working on
+real Redmi 9T hardware, and a separate 7.4-rc6 kernel boot on the device on
+2026-12-07. Its reported working hardware includes the Xinli display, Novatek
+SPI touchscreen, WCN3990 Wi-Fi/Bluetooth bring-up, UFS, battery, and CAMSS
+probe. Audio data flow, GPU/GMU stability, sensors/modem, and camera sensors
+still have known gaps. These results are evidence for the SM6115 board port;
+they are not evidence that Android boots on this branch.
+
+This branch carries the port's:
+- Complete lime device tree
+- Three Redmi 9T DSI panel drivers
+- PM6125 LPG channel mapping
+- Novatek NT36xxx SPI touchscreen driver
+
+Patch provenance is preserved in the patches directory. The workflow applies
+them in the order used by the hardware-tested 7.4-rc6 recipe, then replaces
+the early DTS with the complete current board DTS.
+
+## Build and validation
+
+Run GitHub Actions workflow **Chime Android 16 GKI 6.12 port**. The script:
+
+1. Clones the Android 16 common-kernel release branch.
+2. Strictly checks and applies the SM6115/lime patch series.
+3. Merges Android GKI configuration with the SM6115 bring-up fragment.
+4. Builds Image.gz, the lime DTB and loadable modules.
+5. Records the source commit, kernel release, config, module count and SHA-256
+   manifest.
+
+Any patch-application failure, missing required config, missing Image.gz, or
+missing DTB fails the workflow. A successful workflow is compile evidence only.
+
+## What is not done yet
+
+- The old 4.19 vendor .ko modules are not reused. Their kernel ABI is
+  incompatible with 6.12 until each module is rebuilt or replaced.
+- This initial phase does not build a boot.img, vendor_boot.img, dtbo.img,
+  vendor_dlkm.img, or flashable ZIP.
+- The Android vendor HAL stack has not yet been validated against mainline
+  DRM/MSM. In particular, KGSL-dependent Qualcomm graphics userspace may need
+  a new GPU path or a separately ported driver.
+- Original vendor firmware is not copied into this repository. Wi-Fi, Bluetooth,
+  remoteproc, GPU and touchscreen bring-up require the correct device firmware.
+- Audio, camera sensors, modem/telephony and sensors are not declared working.
+- No image from this branch is approved for flashing.
+
+## Port gates
+
+1. Compile gate: AOSP 6.12 + SM6115 DTS/panel/touch must build reproducibly.
+2. Boot gate: verify boot header, ramdisk, DTB/DTBO handling and Android init
+   requirements against the user's exact current crDroid build.
+3. Core hardware gate: UFS, display, touchscreen, charging, thermal, Wi-Fi
+   and Bluetooth must pass on device.
+4. Android interface gate: Binder, SELinux, BPF, vendor services, graphics
+   HAL, audio HAL and camera HAL must be tested. A working Linux desktop is not
+   enough to pass this gate.
+5. Recovery gate: test a full boot/DTBO/vendor_dlkm backup and restore path
+   before any experimental image is flashed.
+
+The original 16.0 branch and the separate 4.19 maintenance branch are left
+untouched. This branch must remain experimental until all gates pass.
