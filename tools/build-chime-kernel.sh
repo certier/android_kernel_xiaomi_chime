@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Reproducible build of the existing chime Android 16 kernel configuration.
-# This intentionally builds raw kernel outputs only; it does not package or flash boot.img.
+# Reproducible raw-kernel build for the Redmi 9T / chime Android 16 tree.
+# This script does not create boot.img, a flashable ZIP, or flash any partition.
 
 set -euo pipefail
 
@@ -31,23 +31,30 @@ done
 }
 
 mkdir -p "$OUT_DIR" "$DIST_DIR"
+
 export ARCH=arm64
 export LLVM=1
 export LLVM_IAS=1
 export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32:-arm-linux-gnueabi-}"
+export DEPMOD=depmod
 export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-chime-ci}"
 export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-github-actions}"
 export KBUILD_BUILD_TIMESTAMP="${KBUILD_BUILD_TIMESTAMP:-$(git -C "$ROOT_DIR" show -s --format=%cI HEAD)}"
 
-echo "== Configure the exact chime Android 16 kernel =="
+echo "== Merge the exact Redmi 9T Android 16 kernel configs =="
 "$ROOT_DIR/scripts/kconfig/merge_config.sh" -O "$OUT_DIR" \
     "$BASE_CONFIG" "$DEVICE_FRAGMENT"
 
-echo "== Resolve configuration dependencies =="
+echo "== Resolve config dependencies =="
 make -C "$ROOT_DIR" O="$OUT_DIR" olddefconfig
 
-echo "== Build Image.gz, device-tree blobs, and configured modules =="
+grep -q '^CONFIG_MODULES=y$' "$OUT_DIR/.config" || {
+    echo "ERROR: merged configuration does not enable loadable modules" >&2
+    exit 1
+}
+
+echo "== Build arm64 Image.gz, device-tree blobs, and modules =="
 make -C "$ROOT_DIR" O="$OUT_DIR" -j"$JOBS" Image.gz dtbs modules
 
 IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz"
@@ -56,54 +63,23 @@ IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz"
     exit 1
 }
 gzip -t "$IMAGE"
-grep -q '^CONFIG_MODULES=y
-
-{
-    echo "repository=$(git -C "$ROOT_DIR" remote get-url origin 2>/dev/null || echo unknown)"
-    echo "commit=$(git -C "$ROOT_DIR" rev-parse HEAD)"
-    echo "kernel_release=$KERNEL_RELEASE"
-    echo "clang_version=$(clang --version | head -n 1)"
-    echo "dtb_count=$DTB_COUNT"
-    echo "module_count=$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
-    echo "config_base=vendor/bengal-perf_defconfig"
-    echo "config_fragment=vendor/xiaomi/lime.config"
-    echo "arch=$ARCH"
-    echo "llvm=$LLVM"
-    echo "llvm_ias=$LLVM_IAS"
-    echo "build_timestamp=$KBUILD_BUILD_TIMESTAMP"
-} > "$DIST_DIR/build-info.txt"
-
-(
-    cd "$DIST_DIR"
-    sha256sum Image.gz kernel.config build-info.txt device-tree-blobs.tar.gz kernel-modules.tar.gz > SHA256SUMS
-)
-
-echo "Build outputs saved to: $DIST_DIR"
-echo "This is a compile artifact only, not a tested or flashable release."
- "$OUT_DIR/.config" || {
-    echo "ERROR: the merged chime config does not enable loadable modules" >&2
-    exit 1
-}
 
 KERNEL_RELEASE="$(make -s -C "$ROOT_DIR" O="$OUT_DIR" kernelrelease)"
 echo "Kernel release: $KERNEL_RELEASE"
 
-mkdir -p "$DIST_DIR"
 cp "$IMAGE" "$DIST_DIR/Image.gz"
 cp "$OUT_DIR/.config" "$DIST_DIR/kernel.config"
 [[ -s "$OUT_DIR/System.map" ]] && cp "$OUT_DIR/System.map" "$DIST_DIR/System.map"
 [[ -s "$OUT_DIR/Module.symvers" ]] && cp "$OUT_DIR/Module.symvers" "$DIST_DIR/Module.symvers"
 
 DTB_DIR="$OUT_DIR/arch/arm64/boot/dts"
-DTB_COUNT=0
-if [[ -d "$DTB_DIR" ]]; then
-    DTB_COUNT="$(find "$DTB_DIR" -type f -name '*.dtb' | wc -l)"
-fi
+DTB_COUNT="$(find "$DTB_DIR" -type f -name '*.dtb' | wc -l)"
 [[ "$DTB_COUNT" -gt 0 ]] || {
-    echo "ERROR: no DTB files were produced" >&2
+    echo "ERROR: no DTB files were produced under $DTB_DIR" >&2
     exit 1
 }
-tar -czf "$DIST_DIR/device-tree-blobs.tar.gz" -C "$OUT_DIR/arch/arm64/boot" dts
+tar -czf "$DIST_DIR/device-tree-blobs.tar.gz" \
+    -C "$OUT_DIR/arch/arm64/boot" dts
 
 MODULES_ROOT="$DIST_DIR/modules"
 make -C "$ROOT_DIR" O="$OUT_DIR" \
@@ -111,6 +87,11 @@ make -C "$ROOT_DIR" O="$OUT_DIR" \
 MODULES_DIR="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
 [[ -d "$MODULES_DIR" ]] || {
     echo "ERROR: modules_install did not create $MODULES_DIR" >&2
+    exit 1
+}
+MODULE_COUNT="$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
+[[ "$MODULE_COUNT" -gt 0 ]] || {
+    echo "ERROR: modules_install produced no .ko files" >&2
     exit 1
 }
 tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
@@ -121,6 +102,8 @@ rm -rf "$MODULES_ROOT"
     echo "commit=$(git -C "$ROOT_DIR" rev-parse HEAD)"
     echo "kernel_release=$KERNEL_RELEASE"
     echo "clang_version=$(clang --version | head -n 1)"
+    echo "dtb_count=$DTB_COUNT"
+    echo "module_count=$MODULE_COUNT"
     echo "config_base=vendor/bengal-perf_defconfig"
     echo "config_fragment=vendor/xiaomi/lime.config"
     echo "arch=$ARCH"
@@ -131,8 +114,9 @@ rm -rf "$MODULES_ROOT"
 
 (
     cd "$DIST_DIR"
-    sha256sum Image.gz kernel.config build-info.txt > SHA256SUMS
+    find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
+        sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 
 echo "Build outputs saved to: $DIST_DIR"
-echo "This is a compile artifact only, not a tested or flashable release."
+echo "Compile-only output: not packaged as a boot image and not tested on hardware."
