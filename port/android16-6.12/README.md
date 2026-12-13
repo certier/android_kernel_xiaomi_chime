@@ -6,7 +6,8 @@ This work branch is a real port experiment based on AOSP's Android 16 GKI
 common-kernel release line:
 
 - Source: https://android.googlesource.com/kernel/common
-- Branch: android16-6.12-2026-12
+- Release tag: android16-6.12-2026-12_r1
+- Release commit: fd16b21e2b970c67f271bbf285c3b54a2f8943ff
 - Published kernel version: 6.12.97
 - Device: Xiaomi Redmi 9T / lime / Qualcomm SM6115 (Bengal)
 
@@ -49,7 +50,7 @@ author, while the DTS/PM6125/binding hunks remain strict.
 
 Run GitHub Actions workflow **Chime Android 16 GKI 6.12 port**. The script:
 
-1. Clones the Android 16 common-kernel release branch.
+1. Checks out the exact AOSP Android 16 December 2026 GKI release tag and verifies its commit SHA.
 2. Strictly checks and applies the SM6115/lime patch series.
 3. Merges Android GKI configuration with the SM6115 bring-up fragment.
 4. Builds Image.gz, the lime DTB and loadable modules.

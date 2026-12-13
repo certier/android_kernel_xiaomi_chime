@@ -9,7 +9,7 @@ WORK_ROOT="$ROOT_DIR/.work/android16-6.12"
 SRC_DIR="$WORK_ROOT/common"
 OUT_DIR="$ROOT_DIR/out/android16-6.12"
 DIST_DIR="$ROOT_DIR/dist/android16-6.12"
-ANDROID_COMMON_REF="android16-6.12-2026-12"
+ANDROID_COMMON_REF="android16-6.12-2026-12_r1"
 ANDROID_COMMON_URL="https://android.googlesource.com/kernel/common"
 JOBS=2
 
@@ -27,6 +27,12 @@ echo "== Fetch AOSP Android 16 GKI common kernel $ANDROID_COMMON_REF =="
 git clone --depth=1 --single-branch --branch "$ANDROID_COMMON_REF" \
     "$ANDROID_COMMON_URL" "$SRC_DIR"
 KERNEL_COMMIT="$(git -C "$SRC_DIR" rev-parse HEAD)"
+EXPECTED_KERNEL_COMMIT="fd16b21e2b970c67f271bbf285c3b54a2f8943ff"
+if [[ "$KERNEL_COMMIT" != "$EXPECTED_KERNEL_COMMIT" ]]; then
+    echo "ERROR: expected AOSP release commit $EXPECTED_KERNEL_COMMIT, got $KERNEL_COMMIT" >&2
+    exit 1
+fi
+echo "Verified pinned AOSP release commit: $KERNEL_COMMIT"
 
 export ARCH=arm64
 export LLVM=1
@@ -271,7 +277,7 @@ rm -rf "$MODULES_ROOT"
 
 {
     echo "kernel_source=$ANDROID_COMMON_URL"
-    echo "kernel_branch=$ANDROID_COMMON_REF"
+    echo "kernel_ref=$ANDROID_COMMON_REF"
     echo "kernel_commit=$KERNEL_COMMIT"
     echo "kernel_release=$KERNEL_RELEASE"
     echo "config_base=gki_defconfig"
