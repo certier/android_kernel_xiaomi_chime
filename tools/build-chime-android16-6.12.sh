@@ -41,13 +41,34 @@ echo "== Apply device-proven SM6115/lime patch series to the Android 6.12 base =
 # Hardware-tested 7.4-rc6 order: panel, PM6125 LPG, Novatek touch, board DTS.
 for patch in \
     "$PORT_DIR/patches/0002-drm-panel-add-xiaomi-lime-panels.patch" \
-    "$PORT_DIR/patches/0003-leds-qcom-lpg-add-pm6125.patch" \
-    "$PORT_DIR/patches/0004-input-touchscreen-add-Novatek-NT36xxx-SPI-driver.patch" \
-    "$PORT_DIR/patches/0001-arm64-dts-qcom-xiaomi-lime.patch"; do
+    "$PORT_DIR/patches/0003-leds-qcom-lpg-add-pm6125.patch"; do
     echo "Checking $patch"
     git -C "$SRC_DIR" apply --check "$patch"
     git -C "$SRC_DIR" apply "$patch"
 done
+
+# Android 6.12 moved the touchscreen Makefile's surrounding entries since
+# the 7.4-rc6 patch was authored. Apply all touchscreen driver/Kconfig source
+# hunks strictly, exclude only that single Kbuild registration hunk, then add
+# the exact obj-y entry explicitly and verify it.
+TOUCH_PATCH="$PORT_DIR/patches/0004-input-touchscreen-add-Novatek-NT36xxx-SPI-driver.patch"
+git -C "$SRC_DIR" apply --check --exclude='drivers/input/touchscreen/Makefile' "$TOUCH_PATCH"
+git -C "$SRC_DIR" apply --exclude='drivers/input/touchscreen/Makefile' "$TOUCH_PATCH"
+TOUCH_MAKEFILE="$SRC_DIR/drivers/input/touchscreen/Makefile"
+TOUCH_ENTRY='obj-$(CONFIG_TOUCHSCREEN_NOVATEK_NT36XXX_SPI) += novatek/'
+if ! grep -Fqx "$TOUCH_ENTRY" "$TOUCH_MAKEFILE"; then
+    printf '\n%s\n' "$TOUCH_ENTRY" >> "$TOUCH_MAKEFILE"
+fi
+grep -Fqx "$TOUCH_ENTRY" "$TOUCH_MAKEFILE" || {
+    echo "ERROR: Novatek touchscreen driver Kbuild entry was not added" >&2
+    exit 1
+}
+
+# Apply the board DTS and PM6125 binding patch only after the touch driver exists.
+PATCH="$PORT_DIR/patches/0001-arm64-dts-qcom-xiaomi-lime.patch"
+echo "Checking $PATCH"
+git -C "$SRC_DIR" apply --check "$PATCH"
+git -C "$SRC_DIR" apply "$PATCH"
 
 # Replace the older DTS bundled in patch 0001 with the complete current board
 # description, including display/touch, Bluetooth, audio and CAMSS nodes.
