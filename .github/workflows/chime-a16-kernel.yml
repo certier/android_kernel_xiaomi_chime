@@ -48,6 +48,9 @@ jobs:
           clang --version
           ld.lld --version
 
+      - name: Validate build script syntax
+        run: bash -n tools/build-chime-kernel.sh
+
       - name: Build baseline kernel
         env:
           JOBS: "2"

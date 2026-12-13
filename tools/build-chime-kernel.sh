@@ -30,6 +30,7 @@ done
     exit 1
 }
 
+cd "$ROOT_DIR"
 mkdir -p "$OUT_DIR" "$DIST_DIR"
 
 export ARCH=arm64
