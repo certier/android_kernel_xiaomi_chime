@@ -264,7 +264,7 @@ new file mode 100644
 index 0000000..f5f150f
 --- /dev/null
 +++ b/drivers/input/touchscreen/novatek/nt36xxx_core.c
-@@ -0,0 +1,2368 @@
+@@ -0,0 +1,2372 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Driver for Novatek NT36xxx series touchscreens
@@ -414,10 +414,14 @@ index 0000000..f5f150f
 +	}
 +
 +	if (legacy_con_id) {
-+		d = devm_fwnode_gpiod_get_optional(dev, dev_fwnode(dev),
-+						   legacy_con_id, flags, name);
-+		if (IS_ERR(d))
-+			return d;
++		d = devm_fwnode_gpiod_get_index(dev, dev_fwnode(dev),
++						 legacy_con_id, 0, flags, name);
++		if (IS_ERR(d)) {
++			if (PTR_ERR(d) == -ENOENT)
++				d = NULL;
++			else
++				return d;
++		}
 +		if (d) {
 +			dev_info(dev, "gpio '%s' from legacy con_id '%s-gpios'",
 +				 name, legacy_con_id);
