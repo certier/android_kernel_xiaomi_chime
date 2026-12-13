@@ -82,21 +82,30 @@ DTB_COUNT="$(find "$DTB_DIR" -type f -name '*.dtb' | wc -l)"
 tar -czf "$DIST_DIR/device-tree-blobs.tar.gz" \
     -C "$OUT_DIR/arch/arm64/boot" dts
 
-MODULES_ROOT="$DIST_DIR/modules"
-make -C "$ROOT_DIR" O="$OUT_DIR" \
-    INSTALL_MOD_PATH="$MODULES_ROOT" INSTALL_MOD_STRIP=1 modules_install
-MODULES_DIR="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
-[[ -d "$MODULES_DIR" ]] || {
-    echo "ERROR: modules_install did not create $MODULES_DIR" >&2
-    exit 1
-}
-MODULE_COUNT="$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
-[[ "$MODULE_COUNT" -gt 0 ]] || {
-    echo "ERROR: modules_install produced no .ko files" >&2
-    exit 1
-}
-tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
-rm -rf "$MODULES_ROOT"
+MODULE_COUNT=0
+MODULE_STATUS="none-configured"
+MODULE_CONFIG_COUNT="$(grep -c '^[A-Z0-9_]*=m$' "$OUT_DIR/.config" || true)"
+
+if [[ "$MODULE_CONFIG_COUNT" -gt 0 ]]; then
+    MODULES_ROOT="$DIST_DIR/modules"
+    make -C "$ROOT_DIR" O="$OUT_DIR" \
+        INSTALL_MOD_PATH="$MODULES_ROOT" INSTALL_MOD_STRIP=1 modules_install
+    MODULES_DIR="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
+    [[ -d "$MODULES_DIR" ]] || {
+        echo "ERROR: modules_install did not create $MODULES_DIR" >&2
+        exit 1
+    }
+    MODULE_COUNT="$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
+    [[ "$MODULE_COUNT" -gt 0 ]] || {
+        echo "ERROR: config enables loadable modules but modules_install produced no .ko files" >&2
+        exit 1
+    }
+    tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
+    rm -rf "$MODULES_ROOT"
+    MODULE_STATUS="packaged"
+else
+    echo "No CONFIG_*=m entries in the merged config; skipping modules_install."
+fi
 
 {
     echo "repository=$(git -C "$ROOT_DIR" remote get-url origin 2>/dev/null || echo unknown)"
@@ -105,6 +114,7 @@ rm -rf "$MODULES_ROOT"
     echo "clang_version=$(clang --version | head -n 1)"
     echo "dtb_count=$DTB_COUNT"
     echo "module_count=$MODULE_COUNT"
+    echo "module_status=$MODULE_STATUS"
     echo "config_base=vendor/bengal-perf_defconfig"
     echo "config_fragment=vendor/xiaomi/lime.config"
     echo "arch=$ARCH"
