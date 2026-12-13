@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Build Android 16's real GKI 6.12 common kernel with the Redmi 9T (SM6115/lime)
+# mainline hardware port. Compile/DTB only: never packs or flashes partitions.
+set -euo pipefail
+
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+PORT_DIR="$ROOT_DIR/port/android16-6.12"
+WORK_ROOT="$ROOT_DIR/.work/android16-6.12"
+SRC_DIR="$WORK_ROOT/common"
+OUT_DIR="$ROOT_DIR/out/android16-6.12"
+DIST_DIR="$ROOT_DIR/dist/android16-6.12"
+ANDROID_COMMON_REF="android16-6.12-2026-12"
+ANDROID_COMMON_URL="https://android.googlesource.com/kernel/common"
+JOBS=2
+
+for required in git make clang ld.lld tar sha256sum gzip depmod; do
+    command -v "$required" >/dev/null 2>&1 || {
+        echo "ERROR: missing build tool: $required" >&2
+        exit 1
+    }
+done
+
+rm -rf "$SRC_DIR" "$OUT_DIR" "$DIST_DIR"
+mkdir -p "$WORK_ROOT" "$OUT_DIR" "$DIST_DIR"
+
+echo "== Fetch AOSP Android 16 GKI common kernel $ANDROID_COMMON_REF =="
+git clone --depth=1 --single-branch --branch "$ANDROID_COMMON_REF" \
+    "$ANDROID_COMMON_URL" "$SRC_DIR"
+KERNEL_COMMIT="$(git -C "$SRC_DIR" rev-parse HEAD)"
+
+export ARCH=arm64
+export LLVM=1
+export LLVM_IAS=1
+export CROSS_COMPILE=aarch64-linux-gnu-
+export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+export KBUILD_BUILD_USER=chime-port
+export KBUILD_BUILD_HOST=github-actions
+export KBUILD_BUILD_TIMESTAMP="$(git -C "$SRC_DIR" show -s --format=%cI HEAD)"
+
+echo "== Apply device-proven SM6115/lime patch series to the Android 6.12 base =="
+# Hardware-tested 7.4-rc6 order: panel, PM6125 LPG, Novatek touch, board DTS.
+for patch in \
+    "$PORT_DIR/patches/0002-drm-panel-add-xiaomi-lime-panels.patch" \
+    "$PORT_DIR/patches/0003-leds-qcom-lpg-add-pm6125.patch" \
+    "$PORT_DIR/patches/0004-input-touchscreen-add-Novatek-NT36xxx-SPI-driver.patch" \
+    "$PORT_DIR/patches/0001-arm64-dts-qcom-xiaomi-lime.patch"; do
+    echo "Checking $patch"
+    git -C "$SRC_DIR" apply --check "$patch"
+    git -C "$SRC_DIR" apply "$patch"
+done
+
+# Replace the older DTS bundled in patch 0001 with the complete current board
+# description, including display/touch, Bluetooth, audio and CAMSS nodes.
+install -D "$PORT_DIR/sm6115-xiaomi-lime.dts" \
+    "$SRC_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dts"
+
+grep -q 'sm6115-xiaomi-lime.dtb' "$SRC_DIR/arch/arm64/boot/dts/qcom/Makefile" || {
+    echo "ERROR: lime DTB is not registered in the Qualcomm DTS Makefile" >&2
+    exit 1
+}
+
+echo "== Merge Android GKI and SM6115 device configuration =="
+"$SRC_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
+    "$SRC_DIR/arch/arm64/configs/gki_defconfig" \
+    "$PORT_DIR/chime.config"
+make -C "$SRC_DIR" O="$OUT_DIR" olddefconfig
+
+require_config() {
+    local symbol="$1"
+    grep -Fqx "CONFIG_"$symbol"=y" "$OUT_DIR/.config" || {
+        echo "ERROR: required config CONFIG_$symbol=y was not selected" >&2
+        exit 1
+    }
+}
+
+# Hard gates. Dependency-resolution changes must be reviewed, not hidden.
+for symbol in \
+    ARCH_QCOM ANDROID_BINDER_IPC ANDROID_BINDERFS \
+    DRM_MSM DRM_PANEL_XIAOMI_LIME_NT36672D_XINLI \
+    TOUCHSCREEN_NOVATEK_NT36XXX_SPI \
+    MMC_SDHCI_MSM SCSI_UFS_QCOM USB_DWC3_QCOM; do
+    require_config "$symbol"
+done
+
+KERNEL_RELEASE="$(make -s -C "$SRC_DIR" O="$OUT_DIR" kernelrelease)"
+echo "Kernel release: $KERNEL_RELEASE"
+
+echo "== Build Android 16 kernel, loadable modules and lime device tree =="
+make -C "$SRC_DIR" O="$OUT_DIR" -j"$JOBS" \
+    Image.gz modules \
+    arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dtb
+
+IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz"
+DTB="$OUT_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dtb"
+[[ -s "$IMAGE" ]] || { echo "ERROR: Image.gz missing" >&2; exit 1; }
+[[ -s "$DTB" ]] || { echo "ERROR: sm6115-xiaomi-lime.dtb missing" >&2; exit 1; }
+gzip -t "$IMAGE"
+
+cp "$IMAGE" "$DIST_DIR/Image.gz"
+cp "$DTB" "$DIST_DIR/sm6115-xiaomi-lime.dtb"
+cp "$OUT_DIR/.config" "$DIST_DIR/kernel.config"
+[[ -s "$OUT_DIR/System.map" ]] && cp "$OUT_DIR/System.map" "$DIST_DIR/System.map"
+[[ -s "$OUT_DIR/Module.symvers" ]] && cp "$OUT_DIR/Module.symvers" "$DIST_DIR/Module.symvers"
+[[ -s "$OUT_DIR/vmlinux" ]] && cp "$OUT_DIR/vmlinux" "$DIST_DIR/vmlinux"
+
+echo "== Install GKI modules for ABI review (not compatible with 4.19 modules) =="
+MODULES_ROOT="$DIST_DIR/modules"
+make -C "$SRC_DIR" O="$OUT_DIR" \
+    INSTALL_MOD_PATH="$MODULES_ROOT" INSTALL_MOD_STRIP=1 modules_install
+MODULES_DIR="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
+[[ -d "$MODULES_DIR" ]] || {
+    echo "ERROR: modules_install did not create $MODULES_DIR" >&2
+    exit 1
+}
+MODULE_COUNT="$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
+[[ "$MODULE_COUNT" -gt 0 ]] || {
+    echo "ERROR: no loadable modules were produced" >&2
+    exit 1
+}
+tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
+rm -rf "$MODULES_ROOT"
+
+{
+    echo "kernel_source=$ANDROID_COMMON_URL"
+    echo "kernel_branch=$ANDROID_COMMON_REF"
+    echo "kernel_commit=$KERNEL_COMMIT"
+    echo "kernel_release=$KERNEL_RELEASE"
+    echo "config_base=gki_defconfig"
+    echo "config_fragment=port/android16-6.12/chime.config"
+    echo "device_tree=sm6115-xiaomi-lime.dtb"
+    echo "module_count=$MODULE_COUNT"
+    echo "target=Redmi 9T / lime / Qualcomm SM6115"
+    echo "boot_image_packed=false"
+    echo "flash_performed=false"
+    echo "hardware_tested=false"
+    echo "clang_version=$(clang --version | head -n 1)"
+} > "$DIST_DIR/build-info.txt"
+
+(
+    cd "$DIST_DIR"
+    find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
+        sort -z | xargs -0 sha256sum > SHA256SUMS
+)
+
+echo "Build outputs saved to: $DIST_DIR"
+echo "This is a real Android GKI 6.12 kernel build, not a 4.19 uname spoof."
+echo "It is not yet a complete Android device port and must not be flashed."
