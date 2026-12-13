@@ -11,6 +11,7 @@
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/usb/pd.h>
 
@@ -626,16 +627,6 @@
   vdd-3.3-ch1-supply = <&pm6125_l23a>;
 
 	qcom,ath10k-calibration-variant = "Xiaomi_lime";
-
-	/*
-	 * The WCN3990 firmware reports an invalid (all-zero) MAC, which made
-	 * ath10k fall back to a random address on every boot (captive portals
-	 * and campus Wi-Fi treat the device as new each time).  Provide a
-	 * stable, locally-administered address derived from the SoC serial
-	 * (ce582c9b1220 -> 02:58:2c:9b:12:21); ath10k reads it via
-	 * of_get_mac_address().
-	 */
-	local-mac-address = [02 58 2c 9b 12 21];
 
 	status = "okay";
 };
