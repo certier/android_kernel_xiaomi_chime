@@ -134,6 +134,21 @@
 &i2c1 {
 	status = "okay";
 
+	/*
+	 * ST21NFC from the 16.0 Bengal device DTS: QUP SE1 I2C address 0x08,
+	 * IRQ GPIO70 and reset GPIO69. Upstream SM6115 names SE1 as i2c1.
+	 * Optional pidle/clkreq pins are left unused by the driver.
+	 */
+	nfc@8 {
+		compatible = "st,st21nfc";
+		reg = <0x08>;
+		irq-gpios = <&tlmm 70 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 69 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq_default &nfc_reset_default>;
+		status = "okay";
+	};
+
 	led-controller@36 {
 		compatible = "ti,lm36923";
 		reg = <0x36>;
@@ -482,6 +497,21 @@
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <14 4>;
 
+	nfc_irq_default: nfc-irq-default-state {
+		pins = "gpio70";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	nfc_reset_default: nfc-reset-default-state {
+		pins = "gpio69";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
 
 
 	panel_reset_n: panel-reset-n-state {
