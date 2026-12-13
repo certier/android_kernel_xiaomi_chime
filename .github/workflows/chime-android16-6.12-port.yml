@@ -29,20 +29,8 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential ca-certificates curl flex \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
-            kmod libelf-dev libncurses-dev libssl-dev python3 rsync tar \
+            clang lld kmod libelf-dev libncurses-dev libssl-dev python3 rsync tar \
             xz-utils zlib1g-dev
-
-      - name: Install Android Clang toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/android-clang"
-          curl --fail --location --retry 3 \
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz" \
-            -o "$RUNNER_TEMP/clang-r547379.tar.gz"
-          tar -xzf "$RUNNER_TEMP/clang-r547379.tar.gz" -C "$RUNNER_TEMP/android-clang"
-          test -x "$RUNNER_TEMP/android-clang/bin/clang"
-          echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
 
       - name: Verify toolchain and script
         run: |
