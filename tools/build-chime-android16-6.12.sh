@@ -136,6 +136,43 @@ PY
 install -D "$PORT_DIR/sm6115-xiaomi-lime.dts" \
     "$SRC_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dts"
 
+echo "== Integrate the Redmi 9T ST21NFC driver =="
+install -D "$PORT_DIR/nfc/st21nfc.c" "$SRC_DIR/drivers/nfc/st21nfc.c"
+install -D "$PORT_DIR/nfc/st21nfc.h" "$SRC_DIR/drivers/nfc/st21nfc.h"
+python3 - "$SRC_DIR/drivers/nfc/Kconfig" "$SRC_DIR/drivers/nfc/Makefile" <<'PY'
+from pathlib import Path
+import sys
+
+kconfig = Path(sys.argv[1])
+makefile = Path(sys.argv[2])
+
+ktext = kconfig.read_text()
+kentry = """config NFC_ST21NFC
+	tristate "STMicroelectronics ST21NFC controller (Android misc-device ABI)"
+	depends on I2C && GPIOLIB
+	help
+	  Enable the ST21NFC I2C controller driver used by Xiaomi Redmi 9T.
+	  This driver preserves the vendor /dev/st21nfc ioctl interface.
+
+"""
+if "config NFC_ST21NFC" not in ktext:
+    if "endmenu" not in ktext:
+        raise SystemExit("drivers/nfc/Kconfig has no endmenu insertion point")
+    ktext = ktext.replace("endmenu", kentry + "endmenu", 1)
+    kconfig.write_text(ktext)
+
+mtext = makefile.read_text()
+mentry = "obj-$(CONFIG_NFC_ST21NFC) += st21nfc.o"
+if mentry not in mtext.splitlines():
+    makefile.write_text(mtext.rstrip() + "\n" + mentry + "\n")
+
+if "config NFC_ST21NFC" not in kconfig.read_text():
+    raise SystemExit("NFC_ST21NFC Kconfig symbol missing")
+if mentry not in makefile.read_text().splitlines():
+    raise SystemExit("NFC_ST21NFC Kbuild entry missing")
+print("Integrated ST21NFC source, Kconfig and Kbuild")
+PY
+
 echo "== Merge Android GKI and SM6115 device configuration =="
 "$SRC_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
     "$SRC_DIR/arch/arm64/configs/gki_defconfig" \
@@ -157,7 +194,8 @@ for symbol in \
     TOUCHSCREEN_NOVATEK_NT36XXX_SPI \
     MMC_SDHCI_MSM SCSI_UFS_QCOM USB_DWC3_QCOM \
     USERFAULTFD XFRM_MIGRATE SONY_FF CRYPTO_CHACHA20POLY1305 \
-    QCOM_QFPROM QCOM_TSENS QCOM_SPMI_TEMP_ALARM; do
+    QCOM_QFPROM QCOM_TSENS QCOM_SPMI_TEMP_ALARM \
+    I2C GPIOLIB NFC_ST21NFC; do
     require_config "$symbol"
 done
 
