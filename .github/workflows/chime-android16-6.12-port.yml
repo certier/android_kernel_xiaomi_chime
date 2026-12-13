@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chime-android16-6.12-port
+  group: chime-android16-6.12-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
