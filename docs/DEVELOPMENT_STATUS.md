@@ -22,7 +22,7 @@ The matching crDroid device tree's `BoardConfig.mk` specifies:
 - `BOARD_BOOTIMG_HEADER_VERSION := 2`
 - `BOARD_KERNEL_SEPARATED_DTBO := true`
 
-The source tree's `Makefile` reports `VERSION=4`, `PATCHLEVEL=19`, `SUBLEVEL=325`. Its local-version files add `-valeryn`, `-cip131`, and `-st15`. The defconfig contains `CONFIG_FAKE_UNAME_5_10=y`; this does not change the actual kernel source version.
+The source tree's `Makefile` reports `VERSION=4`, `PATCHLEVEL=19`, `SUBLEVEL=325`. Its local-version files add `-valeryn`, `-cip131`, and `-st15`. The defconfig contains `CONFIG_FAKE_UNAME_5_10=y`. Inspection of `kernel/sys.c` shows this is a targeted compatibility spoof: for root processes named `bpfloader`, `netbpfload`, `netd`, or `uprobestats`, the `newuname` syscall substitutes the release string `5.10.241`. It does not change the actual 4.19 kernel source, driver ABI, or kernel implementation. Preserve this existing behaviour until its Android 16 impact is tested; do not mistake it for a real 5.10 port.
 
 ## Community and source comparison
 
@@ -36,7 +36,7 @@ Research links reviewed:
 - [Chime community kernel archive](https://sourceforge.net/projects/joes-android-builds/files/kernel/) — includes Android 16-labelled 4.19 packages.
 - [Chime community update channel](https://t.me/s/ChimeUpdatesBD) — published Valeryn 4.19.325 builds for earlier Android releases.
 
-The reviewed sources show active Android compatibility work staying on the 4.19 downstream family, while mainline Linux work is separate. Research to date has not established a complete, Android-bootable 5.10-or-newer SM6115 kernel with the required vendor drivers and device integration.
+The reviewed sources show active Android compatibility work staying on the 4.19 downstream family, while mainline Linux work is separate. Research to date has not established a complete, Android-bootable 5.10-or-newer SM6115 kernel with the required vendor drivers and device integration. The existence of a separate SM6115 mainline 6.10 tree is useful for hardware-driver research, but it does not establish Android vendor HAL, module, SELinux, boot-image, or firmware compatibility.
 
 ## Engineering rules
 
