@@ -28,15 +28,18 @@ probe. Audio data flow, GPU/GMU stability, sensors/modem, and camera sensors
 still have known gaps. These results are evidence for the SM6115 board port;
 they are not evidence that Android boots on this branch.
 
+This branch omits the reference DTS's fixed Wi-Fi MAC because the same address
+would be assigned to every build. A stable per-device address source has not
+been verified on this Android configuration.
+
 This branch carries the port's:
-- Complete lime device tree
+- Current upstream-style lime board DTS for initial bring-up (display/touch, storage, USB, WLAN/Bluetooth and NFC nodes; camera sensors and audio are not included)
 - Three Redmi 9T DSI panel drivers
 - PM6125 LPG channel mapping
 - Novatek NT36xxx SPI touchscreen driver
 
 Patch provenance is preserved in the patches directory. The workflow applies
-them in the order used by the hardware-tested 7.4-rc6 recipe, then replaces
-the early DTS with the complete current board DTS. The Novatek driver source
+them in the order used by the hardware-tested 7.4-rc6 recipe, then installs the current partial board DTS for bring-up. The Novatek driver source
 and Kconfig hunks are applied strictly; its Kbuild registration line is added
 separately because Android 6.12 moved the surrounding Makefile entries. The
 Qualcomm DTB Makefile hunk is also handled explicitly, as noted by the port
@@ -64,7 +67,7 @@ I reviewed the commits that explicitly name lime, chime, SM6115, Redmi 9T, or PO
 
 - [1bd286f](https://github.com/certier/android_kernel_xiaomi_chime/commit/1bd286fe6351f73486ce707be3a55e78be6fe8b6) adds Android FCM level 6 requirements. The build checks the required FCM symbols, including `USERFAULTFD`, `XFRM_MIGRATE`, `SONY_FF`, `CRYPTO_CHACHA20POLY1305`, `HAVE_MOVE_PMD`, `HAVE_MOVE_PUD`, and `TRACE_GPU_MEM`.
 - [f62bb1d](https://github.com/certier/android_kernel_xiaomi_chime/commit/f62bb1d88b389155e3f8fa1ad152ad44455514da) enables `CPU_FREQ_STAT` because Android's KernelCpuSpeedReader needs `time_in_state`. The 6.12 fragment now enables it, and the build fails if it is absent.
-- [3f39c72](https://github.com/certier/android_kernel_xiaomi_chime/commit/3f39c72089fd4b71e2df12a21a3058b42b6a467b) adds ST21NFC support. The port carries the driver and verifies its built-in or module output, with the I2C/GPIO interfaces adapted for 6.12.
+- [3f39c72](https://github.com/certier/android_kernel_xiaomi_chime/commit/3f39c72089fd4b71e2df12a21a3058b42b6a467b) enables ST21NFC in the device config; [5589cd8](https://github.com/certier/android_kernel_xiaomi_chime/commit/5589cd890ba6559f6b302d53e5569b5ceec511c5) updates its driver and [aee8454](https://github.com/certier/android_kernel_xiaomi_chime/commit/aee84548d2bbec2297a344bcbdb001a645b36ffa) makes it tristate. The port carries that driver, adapts its I2C/GPIO interfaces to 6.12, removes the obsolete `.llseek` initializer, and verifies its built-in or module output.
 - [3a73a61](https://github.com/certier/android_kernel_xiaomi_chime/commit/3a73a61b047d3f34437f5fd4d0c76b4391a323ee) enables Bluetooth for the device. The 6.12 fragment enables the QCA HCI UART path, and the DTS describes WCN3990 on UART3.
 
 ### Device commits reviewed but not cherry-picked

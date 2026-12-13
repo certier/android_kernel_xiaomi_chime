@@ -131,8 +131,9 @@ if marker not in text:
 print("Registered xiaomi,lime compatible in qcom.yaml")
 PY
 
-# Replace the older DTS bundled in patch 0001 with the complete current board
-# description, including display/touch, Bluetooth, audio and CAMSS nodes.
+# Replace the early DTS in patch 0001 with the current partial board
+# description for display/touch, Bluetooth and CAMSS bring-up. Audio and
+# camera sensor nodes remain outside this initial board description.
 install -D "$PORT_DIR/sm6115-xiaomi-lime.dts" \
     "$SRC_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dts"
 
