@@ -13,7 +13,7 @@ ANDROID_COMMON_REF="android16-6.12-2026-12"
 ANDROID_COMMON_URL="https://android.googlesource.com/kernel/common"
 JOBS=2
 
-for required in git make clang ld.lld tar sha256sum gzip depmod; do
+for required in git make clang ld.lld llvm-nm llvm-objcopy tar sha256sum gzip depmod; do
     command -v "$required" >/dev/null 2>&1 || {
         echo "ERROR: missing build tool: $required" >&2
         exit 1
@@ -155,7 +155,9 @@ for symbol in \
     ARCH_QCOM ANDROID_BINDER_IPC ANDROID_BINDERFS \
     DRM_MSM DRM_PANEL_XIAOMI_LIME_NT36672D_XINLI \
     TOUCHSCREEN_NOVATEK_NT36XXX_SPI \
-    MMC_SDHCI_MSM SCSI_UFS_QCOM USB_DWC3_QCOM; do
+    MMC_SDHCI_MSM SCSI_UFS_QCOM USB_DWC3_QCOM \
+    USERFAULTFD XFRM_MIGRATE SONY_FF CRYPTO_CHACHA20POLY1305 \
+    QCOM_QFPROM QCOM_TSENS QCOM_SPMI_TEMP_ALARM; do
     require_config "$symbol"
 done
 
