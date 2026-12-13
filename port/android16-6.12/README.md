@@ -56,6 +56,16 @@ Run GitHub Actions workflow **Chime Android 16 GKI 6.12 port**. The script:
 Any patch-application failure, missing required config, missing Image.gz, or
 missing DTB fails the workflow. A successful workflow is compile evidence only.
 
+## Audit of the current crDroid 16.0 kernel history
+
+The current `16.0` branch was reviewed for changes that could affect the Android 16 port. Relevant device/platform changes must be adapted to the 6.12 source, not copied as 4.19 patches:
+
+- Commit [1bd286f](https://github.com/certier/android_kernel_xiaomi_chime/commit/1bd286fe6351f73486ce707be3a55e78be6fe8b6) adds Android Kernel FCM level 6 config requirements. This port fragment already enables and hard-checks `USERFAULTFD`, `XFRM_MIGRATE`, `SONY_FF`, and `CRYPTO_CHACHA20POLY1305`. `HAVE_MOVE_PMD` and `HAVE_MOVE_PUD` are architecture capability symbols and are left to the 6.12 arm64 Kconfig. `TRACE_GPU_MEM` still needs an equivalent-feature/FCM audit before this port can claim the same compliance.
+- Commit [871df7a](https://github.com/certier/android_kernel_xiaomi_chime/commit/871df7a3f11b7a6b35ba272893a798cb282e9572) fixes KCFI typing in the downstream `msm_isense_cdsp` thermal driver. That driver is not used by this mainline 6.12 port; its TSENS/SPMI thermal path needs its own device validation.
+- Commit [a23387f](https://github.com/certier/android_kernel_xiaomi_chime/commit/a23387f38db2bbfcdeb9b107c39b2311d4b25a54) fixes a callback type in Qualcomm's downstream SDE/DSI techpack. This port uses the upstream DRM/MSM stack, so the exact patch does not apply.
+- The camera/coresight/display-memory commits reviewed in the same history modify Kona/RB5 vendor device trees, not the Redmi 9T lime board description, and are not applicable to this DTS.
+
+The remaining 4.19 branch history includes general upstream maintenance and Android integration changes. They are not bulk-cherry-picked into 6.12: each candidate must be checked against the 6.12 source for presence, applicability, and regression risk. This audit is not a claim that all FCM or Android userspace compatibility gates have passed.
 ## What is not done yet
 
 - The old 4.19 vendor .ko modules are not reused. Their kernel ABI is
