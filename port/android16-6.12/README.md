@@ -67,7 +67,8 @@ missing DTB fails the workflow. A successful workflow is compile evidence only.
   a new GPU path or a separately ported driver.
 - Original vendor firmware is not copied into this repository. Wi-Fi, Bluetooth,
   remoteproc, GPU and touchscreen bring-up require the correct device firmware.
-- Audio, camera sensors, modem/telephony and sensors are not declared working.
+- Audio is intentionally omitted from the initial DTS because the legacy sound-card nodes depend on downstream q6afecc/q6asmdai/q6afedai/q6routing and lpass_tlmm definitions absent from this AOSP 6.12 base. Mainline Q6/LPASS audio needs a separate port.
+- Camera sensors, modem/telephony, NFC and sensors are not declared working.
 - No image from this branch is approved for flashing.
 
 ## Port gates
