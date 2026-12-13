@@ -1,0 +1,1098 @@
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -125,6 +125,37 @@
+ 	help
+ 	  Say Y here if you want to enable support for the EBBG FT8719
+ 	  video mode panel. Mainly found on Xiaomi Poco F1 mobile phone.
++
++config DRM_PANEL_XIAOMI_LIME_FT8719_TRULY
++	tristate "Xiaomi Redmi 9T (lime) Truly FT8719 panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the FT8719 Truly
++	  video mode DSI panel found on the Xiaomi Redmi 9T /
++	  Redmi Note 9 4G (lime). It also provides DCS based backlight
++	  control.
++
++config DRM_PANEL_XIAOMI_LIME_NT36672A_TIANMA
++	tristate "Xiaomi Redmi 9T (lime) Tianma NT36672A panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the NT36672A Tianma
++	  video mode DSI panel found on the Xiaomi Redmi 9T /
++	  Redmi Note 9 4G (lime).
++
++config DRM_PANEL_XIAOMI_LIME_NT36672D_XINLI
++	tristate "Xiaomi Redmi 9T (lime) NT36672D Xinli panel"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here if you want to enable support for the NT36672D Xinli
++	  video mode DSI panel found on the Xiaomi Redmi 9T /
++	  Redmi Note 9 4G (lime).
+ 	  The panel has a resolution of 1080x2246. It provides a MIPI DSI
+ 	  interface to the host.
+ 
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -15,6 +15,9 @@
+ obj-$(CONFIG_DRM_PANEL_SIMPLE) += panel-simple.o
+ obj-$(CONFIG_DRM_PANEL_EDP) += panel-edp.o
+ obj-$(CONFIG_DRM_PANEL_EBBG_FT8719) += panel-ebbg-ft8719.o
++obj-$(CONFIG_DRM_PANEL_XIAOMI_LIME_FT8719_TRULY) += panel-xiaomi-lime-ft8719-truly.o
++obj-$(CONFIG_DRM_PANEL_XIAOMI_LIME_NT36672A_TIANMA) += panel-xiaomi-lime-nt36672a-tianma.o
++obj-$(CONFIG_DRM_PANEL_XIAOMI_LIME_NT36672D_XINLI) += panel-xiaomi-lime-nt36672d-xinli.o
+ obj-$(CONFIG_DRM_PANEL_ELIDA_KD35T133) += panel-elida-kd35t133.o
+ obj-$(CONFIG_DRM_PANEL_FEIXIN_K101_IM2BA02) += panel-feixin-k101-im2ba02.o
+ obj-$(CONFIG_DRM_PANEL_FEIYANG_FY07024DI26A30D) += panel-feiyang-fy07024di26a30d.o
+--- a/drivers/gpu/drm/panel/panel-xiaomi-lime-nt36672d-xinli.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-lime-nt36672d-xinli.c
+@@ -0,0 +1,349 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Xiaomi Redmi 9T / Redmi Note 9 4G (lime) - NT36672D Xinli v2 video panel
++ *
++ * Init sequence and timings taken from the running device tree of a real
++ * Redmi Note 9 4G (extracted from /sys/firmware/fdt):
++ *   qcom,mdss_dsi_nt36672d_xinli_v2_video
++ *
++ * The panel reset line is TLMM GPIO 85 (active low) and the backlight is
++ * provided by the PM6125 LPG PWM (TLMM GPIO 99 enable) - wired up in the
++ * board DTS, this driver only handles the panel itself.
++ */
++
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++
++#include <video/mipi_display.h>
++
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++
++struct lime_nt36672d_xinli {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++
++	struct regulator *vddio;
++
++	struct gpio_desc *reset_gpio;
++
++	bool prepared;
++};
++
++static inline
++struct lime_nt36672d_xinli *to_lime_nt36672d_xinli(struct drm_panel *panel)
++{
++	return container_of(panel, struct lime_nt36672d_xinli, panel);
++}
++
++static void lime_nt36672d_xinli_reset(struct lime_nt36672d_xinli *ctx)
++{
++	/* Vendor: qcom,mdss-dsi-reset-sequence = <1 10>, <0 10>, <1 20> */
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(20);
++}
++
++static int lime_nt36672d_xinli_on(struct lime_nt36672d_xinli *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x23);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x07, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x08, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x09, 0x54);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x20);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x56, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0xf0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x1c, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x33, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x52);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0xd0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x22);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x54, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0xc0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9c, 0x11);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9d, 0x11);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc0, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x11, 0x00);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x0f, 0xff);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x2c);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x68, 0x02, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x55, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x23);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x10, 0x50);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x11, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x12, 0x8a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x15, 0x6a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x16, 0x0b);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x29, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x30, 0xfd);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x31, 0xfc);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x32, 0xf8);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x33, 0xf6);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x34, 0xf5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0xf4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x36, 0xf3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x37, 0xf3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x38, 0xf2);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x39, 0xf0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x3a, 0xee);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x3b, 0xec);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x3d, 0xea);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x3f, 0xe8);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x40, 0xe6);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x41, 0xe5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x45, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x46, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x47, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x48, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x49, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4a, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4b, 0xd0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4c, 0xb2);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4d, 0xaf);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4e, 0xaa);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x4f, 0xa4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x50, 0x9a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x90);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x52, 0x85);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x7a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x54, 0x66);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x2b, 0x87);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x58, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x59, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5a, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5b, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5c, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5d, 0xe4);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5e, 0xdf);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5f, 0xda);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0xd7);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x61, 0xd0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x62, 0xcd);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x63, 0xca);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x64, 0xc8);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x65, 0xc1);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x66, 0xbb);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x67, 0xb3);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x29, 0x00);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_nt36672d_xinli_off(struct lime_nt36672d_xinli *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x28, 0x00);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x10, 0x00);
++	mipi_dsi_msleep(&dsi_ctx, 140);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x5a, 0xa5, 0x95, 0x27);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_nt36672d_xinli_prepare(struct drm_panel *panel)
++{
++	struct lime_nt36672d_xinli *ctx = to_lime_nt36672d_xinli(panel);
++	struct device *dev = &ctx->dsi->dev;
++	int ret;
++
++	if (ctx->vddio) {
++		ret = regulator_enable(ctx->vddio);
++		if (ret)
++			return ret;
++	}
++
++	lime_nt36672d_xinli_reset(ctx);
++
++	ret = lime_nt36672d_xinli_on(ctx);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize panel: %d\n", ret);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		if (ctx->vddio)
++			regulator_disable(ctx->vddio);
++		return ret;
++	}
++
++	ctx->prepared = true;
++
++	return 0;
++}
++
++static int lime_nt36672d_xinli_unprepare(struct drm_panel *panel)
++{
++	struct lime_nt36672d_xinli *ctx = to_lime_nt36672d_xinli(panel);
++
++	if (!ctx->prepared)
++		return 0;
++
++	ctx->prepared = false;
++
++	lime_nt36672d_xinli_off(ctx);
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++
++	if (ctx->vddio)
++		regulator_disable(ctx->vddio);
++
++	return 0;
++}
++
++static const struct drm_display_mode lime_nt36672d_xinli_mode = {
++	.clock = (1080 + 76 + 12 + 56) * (2340 + 15 + 2 + 32) * 60 / 1000,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 76,
++	.hsync_end = 1080 + 76 + 12,
++	.htotal = 1080 + 76 + 12 + 56,
++	.vdisplay = 2340,
++	.vsync_start = 2340 + 32,
++	.vsync_end = 2340 + 32 + 2,
++	.vtotal = 2340 + 32 + 2 + 15,
++	.width_mm = 69,
++	.height_mm = 150,
++};
++
++static int lime_nt36672d_xinli_get_modes(struct drm_panel *panel,
++					 struct drm_connector *connector)
++{
++	struct drm_display_mode *mode;
++
++	mode = drm_mode_duplicate(connector->dev, &lime_nt36672d_xinli_mode);
++	if (!mode)
++		return -ENOMEM;
++
++	drm_mode_set_name(mode);
++
++	mode->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
++	connector->display_info.width_mm = mode->width_mm;
++	connector->display_info.height_mm = mode->height_mm;
++	drm_mode_probed_add(connector, mode);
++
++	return 1;
++}
++
++static const struct drm_panel_funcs lime_nt36672d_xinli_panel_funcs = {
++	.prepare = lime_nt36672d_xinli_prepare,
++	.unprepare = lime_nt36672d_xinli_unprepare,
++	.get_modes = lime_nt36672d_xinli_get_modes,
++};
++
++static int lime_nt36672d_xinli_probe(struct mipi_dsi_device *dsi)
++{
++	struct device *dev = &dsi->dev;
++	struct lime_nt36672d_xinli *ctx;
++	int ret;
++
++	ctx = devm_drm_panel_alloc(dev, struct lime_nt36672d_xinli, panel,
++				   &lime_nt36672d_xinli_panel_funcs,
++				   DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(ctx))
++		return PTR_ERR(ctx);
++
++	ctx->vddio = devm_regulator_get_optional(dev, "vddio");
++	if (IS_ERR(ctx->vddio)) {
++		if (PTR_ERR(ctx->vddio) != -ENODEV)
++			return dev_err_probe(dev, PTR_ERR(ctx->vddio),
++					     "Failed to get vddio regulator\n");
++		ctx->vddio = NULL;
++	}
++
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
++				     "Failed to get reset-gpios\n");
++
++	ctx->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, ctx);
++
++	dsi->lanes = 4;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO |
++			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
++
++	/*
++	 * The vendor init sequence must be sent over a live DSI link, i.e.
++	 * after the DSI host has been powered on.  Without this flag the
++	 * panel bridge is pre-enabled before its previous bridge (the MSM
++	 * DSI host), and every DCS transfer fails with -EINVAL.
++	 */
++	ctx->panel.prepare_prev_first = true;
++
++	ret = drm_panel_of_backlight(&ctx->panel);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to get backlight\n");
++
++	drm_panel_add(&ctx->panel);
++
++	ret = mipi_dsi_attach(dsi);
++	if (ret < 0) {
++		dev_err(dev, "Failed to attach to DSI host: %d\n", ret);
++		drm_panel_remove(&ctx->panel);
++		return ret;
++	}
++
++	return 0;
++}
++
++static void lime_nt36672d_xinli_remove(struct mipi_dsi_device *dsi)
++{
++	struct lime_nt36672d_xinli *ctx = mipi_dsi_get_drvdata(dsi);
++	int ret;
++
++	ret = mipi_dsi_detach(dsi);
++	if (ret < 0)
++		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
++
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id lime_nt36672d_xinli_of_match[] = {
++	{ .compatible = "xiaomi,lime-nt36672d-xinli" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, lime_nt36672d_xinli_of_match);
++
++static struct mipi_dsi_driver lime_nt36672d_xinli_driver = {
++	.probe = lime_nt36672d_xinli_probe,
++	.remove = lime_nt36672d_xinli_remove,
++	.driver = {
++		.name = "panel-xiaomi-lime-nt36672d-xinli",
++		.of_match_table = lime_nt36672d_xinli_of_match,
++	},
++};
++module_mipi_dsi_driver(lime_nt36672d_xinli_driver);
++
++MODULE_AUTHOR("lime mainline port");
++MODULE_DESCRIPTION("DRM driver for Xiaomi lime NT36672D Xinli video mode DSI panel");
++MODULE_LICENSE("GPL v2");
+--- a/drivers/gpu/drm/panel/panel-xiaomi-lime-nt36672a-tianma.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-lime-nt36672a-tianma.c
+@@ -0,0 +1,308 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Xiaomi Redmi 9T / Redmi Note 9 4G (lime) - Tianma NT36672A video panel
++ *
++ * Init sequence and timings taken from the Xiaomi "lime-q-oss" vendor
++ * kernel: arch/arm64/boot/dts/vendor/qcom/dsi-panel-nt36672a-tianma-fhd-video.dtsi
++ *
++ * The Tianma variant uses an external backlight controller (lm36923 on the
++ * same board family), so the backlight is looked up through the optional
++ * "backlight" phandle instead of being driven over DCS like on the Truly
++ * FT8719 variant.
++ */
++
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++
++#include <video/mipi_display.h>
++
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++
++struct lime_nt36672a_tianma {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++
++	struct regulator *vddio;
++	struct regulator *vddpos;
++	struct regulator *vddneg;
++
++	struct gpio_desc *reset_gpio;
++
++	bool prepared;
++};
++
++static inline
++struct lime_nt36672a_tianma *to_lime_nt36672a_tianma(struct drm_panel *panel)
++{
++	return container_of(panel, struct lime_nt36672a_tianma, panel);
++}
++
++static void lime_nt36672a_tianma_reset(struct lime_nt36672a_tianma *ctx)
++{
++	/* Vendor: qcom,mdss-dsi-reset-sequence = <1 10>, <0 10>, <1 10> */
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	msleep(10);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(10);
++}
++
++static int lime_nt36672a_tianma_on(struct lime_nt36672a_tianma *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	/* Vendor power-on sequence (dsi_lp_mode) */
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0xf0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa2, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_SET_TEAR_ON, 0x00);
++
++	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_nt36672a_tianma_off(struct lime_nt36672a_tianma *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 120);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_nt36672a_tianma_prepare(struct drm_panel *panel)
++{
++	struct lime_nt36672a_tianma *ctx = to_lime_nt36672a_tianma(panel);
++	struct device *dev = &ctx->dsi->dev;
++	int ret;
++
++	ret = regulator_enable(ctx->vddio);
++	if (ret)
++		return ret;
++
++	if (ctx->vddpos) {
++		ret = regulator_enable(ctx->vddpos);
++		if (ret)
++			goto err_vddio;
++	}
++	if (ctx->vddneg) {
++		ret = regulator_enable(ctx->vddneg);
++		if (ret)
++			goto err_vddpos;
++	}
++
++	lime_nt36672a_tianma_reset(ctx);
++
++	ret = lime_nt36672a_tianma_on(ctx);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize panel: %d\n", ret);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		goto err_regs;
++	}
++
++	ctx->prepared = true;
++
++	return 0;
++
++err_regs:
++	if (ctx->vddneg)
++		regulator_disable(ctx->vddneg);
++err_vddpos:
++	if (ctx->vddpos)
++		regulator_disable(ctx->vddpos);
++err_vddio:
++	regulator_disable(ctx->vddio);
++
++	return ret;
++}
++
++static int lime_nt36672a_tianma_unprepare(struct drm_panel *panel)
++{
++	struct lime_nt36672a_tianma *ctx = to_lime_nt36672a_tianma(panel);
++
++	if (!ctx->prepared)
++		return 0;
++
++	ctx->prepared = false;
++
++	lime_nt36672a_tianma_off(ctx);
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++
++	if (ctx->vddneg)
++		regulator_disable(ctx->vddneg);
++	if (ctx->vddpos)
++		regulator_disable(ctx->vddpos);
++	regulator_disable(ctx->vddio);
++
++	return 0;
++}
++
++static const struct drm_display_mode lime_nt36672a_tianma_mode = {
++	.clock = (1080 + 25 + 14 + 25) * (2340 + 10 + 2 + 10) * 60 / 1000,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 25,
++	.hsync_end = 1080 + 25 + 14,
++	.htotal = 1080 + 25 + 14 + 25,
++	.vdisplay = 2340,
++	.vsync_start = 2340 + 10,
++	.vsync_end = 2340 + 10 + 2,
++	.vtotal = 2340 + 10 + 2 + 10,
++	.width_mm = 69,
++	.height_mm = 150,
++};
++
++static int lime_nt36672a_tianma_get_modes(struct drm_panel *panel,
++					  struct drm_connector *connector)
++{
++	struct drm_display_mode *mode;
++
++	mode = drm_mode_duplicate(connector->dev, &lime_nt36672a_tianma_mode);
++	if (!mode)
++		return -ENOMEM;
++
++	drm_mode_set_name(mode);
++
++	mode->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
++	connector->display_info.width_mm = mode->width_mm;
++	connector->display_info.height_mm = mode->height_mm;
++	drm_mode_probed_add(connector, mode);
++
++	return 1;
++}
++
++static const struct drm_panel_funcs lime_nt36672a_tianma_panel_funcs = {
++	.prepare = lime_nt36672a_tianma_prepare,
++	.unprepare = lime_nt36672a_tianma_unprepare,
++	.get_modes = lime_nt36672a_tianma_get_modes,
++};
++
++static struct regulator *lime_nt36672a_tianma_get_regulator(struct device *dev,
++							    const char *name,
++							    bool required)
++{
++	struct regulator *reg;
++
++	reg = required ? devm_regulator_get(dev, name)
++		       : devm_regulator_get_optional(dev, name);
++
++	if (IS_ERR(reg))
++		return reg;
++
++	return reg;
++}
++
++static int lime_nt36672a_tianma_probe(struct mipi_dsi_device *dsi)
++{
++	struct device *dev = &dsi->dev;
++	struct lime_nt36672a_tianma *ctx;
++	int ret;
++
++	ctx = devm_drm_panel_alloc(dev, struct lime_nt36672a_tianma, panel,
++				   &lime_nt36672a_tianma_panel_funcs,
++				   DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(ctx))
++		return PTR_ERR(ctx);
++
++	ctx->vddio = lime_nt36672a_tianma_get_regulator(dev, "vddio", true);
++	if (IS_ERR(ctx->vddio))
++		return dev_err_probe(dev, PTR_ERR(ctx->vddio),
++				     "Failed to get vddio regulator\n");
++
++	ctx->vddpos = lime_nt36672a_tianma_get_regulator(dev, "vddpos", false);
++	if (IS_ERR(ctx->vddpos) && PTR_ERR(ctx->vddpos) != -ENODEV)
++		return dev_err_probe(dev, PTR_ERR(ctx->vddpos),
++				     "Failed to get vddpos regulator\n");
++	if (IS_ERR(ctx->vddpos))
++		ctx->vddpos = NULL;
++
++	ctx->vddneg = lime_nt36672a_tianma_get_regulator(dev, "vddneg", false);
++	if (IS_ERR(ctx->vddneg) && PTR_ERR(ctx->vddneg) != -ENODEV)
++		return dev_err_probe(dev, PTR_ERR(ctx->vddneg),
++				     "Failed to get vddneg regulator\n");
++	if (IS_ERR(ctx->vddneg))
++		ctx->vddneg = NULL;
++
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
++				     "Failed to get reset-gpios\n");
++
++	ctx->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, ctx);
++
++	dsi->lanes = 4;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO |
++			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
++
++	/* Optional external backlight (lm36923 on this board family) */
++	ret = drm_panel_of_backlight(&ctx->panel);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to get backlight\n");
++
++	drm_panel_add(&ctx->panel);
++
++	ret = mipi_dsi_attach(dsi);
++	if (ret < 0) {
++		dev_err(dev, "Failed to attach to DSI host: %d\n", ret);
++		drm_panel_remove(&ctx->panel);
++		return ret;
++	}
++
++	return 0;
++}
++
++static void lime_nt36672a_tianma_remove(struct mipi_dsi_device *dsi)
++{
++	struct lime_nt36672a_tianma *ctx = mipi_dsi_get_drvdata(dsi);
++	int ret;
++
++	ret = mipi_dsi_detach(dsi);
++	if (ret < 0)
++		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
++
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id lime_nt36672a_tianma_of_match[] = {
++	{ .compatible = "xiaomi,lime-nt36672a-tianma" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, lime_nt36672a_tianma_of_match);
++
++static struct mipi_dsi_driver lime_nt36672a_tianma_driver = {
++	.probe = lime_nt36672a_tianma_probe,
++	.remove = lime_nt36672a_tianma_remove,
++	.driver = {
++		.name = "panel-xiaomi-lime-nt36672a-tianma",
++		.of_match_table = lime_nt36672a_tianma_of_match,
++	},
++};
++module_mipi_dsi_driver(lime_nt36672a_tianma_driver);
++
++MODULE_AUTHOR("lime mainline port");
++MODULE_DESCRIPTION("DRM driver for Xiaomi lime Tianma NT36672A video mode DSI panel");
++MODULE_LICENSE("GPL v2");
+--- a/drivers/gpu/drm/panel/panel-xiaomi-lime-ft8719-truly.c
++++ b/drivers/gpu/drm/panel/panel-xiaomi-lime-ft8719-truly.c
+@@ -0,0 +1,380 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Xiaomi Redmi 9T / Redmi Note 9 4G (lime) - Truly FT8719 video mode panel
++ *
++ * Based on the EBBG FT8719 driver by Joel Selvaraj, converted to the
++ * multi-context DSI API for mainline 7.2, with the full vendor init
++ * sequence taken from the Xiaomi "lime-q-oss" vendor kernel:
++ *   arch/arm64/boot/dts/vendor/qcom/dsi-panel-ft8719-truly-fhd-vid.dtsi
++ */
++
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++
++#include <video/mipi_display.h>
++
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++
++#define LIME_FT8719_MAX_BRIGHTNESS	4095	/* 12 bit, see vendor 0xCA B2 */
++
++struct lime_ft8719_truly {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++
++	struct regulator *vddio;
++	struct regulator *vddpos;
++	struct regulator *vddneg;
++
++	struct gpio_desc *reset_gpio;
++
++	struct backlight_device *backlight;
++	bool prepared;
++};
++
++static inline
++struct lime_ft8719_truly *to_lime_ft8719_truly(struct drm_panel *panel)
++{
++	return container_of(panel, struct lime_ft8719_truly, panel);
++}
++
++static int lime_ft8719_truly_set_brightness(struct lime_ft8719_truly *ctx,
++					    u16 brightness)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
++	/*
++	 * The vendor DT writes 0x51 with the bytes 0xff 0x0f for maximum
++	 * brightness, i.e. the 12-bit value is transmitted LSB first on this
++	 * panel. Keep the vendor byte order so that our max brightness setting
++	 * is bit-identical to the stock bootloader / vendor kernel.
++	 */
++	u8 buf[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
++		     brightness & 0xff, brightness >> 8 };
++
++	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, buf, sizeof(buf));
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_ft8719_truly_bl_update_status(struct backlight_device *bl)
++{
++	struct lime_ft8719_truly *ctx = bl_get_data(bl);
++
++	if (!ctx->prepared)
++		return 0;
++
++	return lime_ft8719_truly_set_brightness(ctx,
++						backlight_get_brightness(bl));
++}
++
++static const struct backlight_ops lime_ft8719_truly_bl_ops = {
++	.update_status = lime_ft8719_truly_bl_update_status,
++};
++
++static void lime_ft8719_truly_reset(struct lime_ft8719_truly *ctx)
++{
++	/* Vendor: qcom,mdss-dsi-reset-sequence = <1 5>, <0 2>, <1 20> */
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	usleep_range(5000, 6000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	usleep_range(2000, 3000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	usleep_range(20000, 21000);
++}
++
++static int lime_ft8719_truly_on(struct lime_ft8719_truly *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++	u16 brightness = LIME_FT8719_MAX_BRIGHTNESS;
++
++	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
++
++	if (ctx->backlight)
++		brightness = ctx->backlight->props.brightness;
++
++	/* Vendor power-on sequence (dsi_lp_mode) */
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x87, 0x19, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x87, 0x19);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca,
++				     0xeb, 0xd2, 0xb6, 0xae, 0xa6, 0x9a,
++				     0x96, 0x90, 0x89, 0x86, 0x83, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x90);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca,
++				     0xfe, 0xff, 0x66, 0xf6, 0xff, 0x66,
++				     0xfb, 0xff, 0x32);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0xb0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0x00);	/* pwm 31K */
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0xb2);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0x0c);	/* 12 bit */
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0xb5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0x06);	/* dimming */
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x10);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_SET_TEAR_ON, 0x00);
++	lime_ft8719_truly_set_brightness(ctx, brightness);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY,
++				     0x2c);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x01);
++
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 85);
++	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_ft8719_truly_off(struct lime_ft8719_truly *ctx)
++{
++	struct mipi_dsi_device *dsi = ctx->dsi;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
++
++	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 20);
++	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
++	mipi_dsi_msleep(&dsi_ctx, 140);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7,
++				     0x5a, 0xa5, 0x95, 0x27);
++
++	return dsi_ctx.accum_err;
++}
++
++static int lime_ft8719_truly_prepare(struct drm_panel *panel)
++{
++	struct lime_ft8719_truly *ctx = to_lime_ft8719_truly(panel);
++	struct device *dev = &ctx->dsi->dev;
++	int ret;
++
++	ret = regulator_enable(ctx->vddio);
++	if (ret)
++		return ret;
++
++	if (ctx->vddpos) {
++		ret = regulator_enable(ctx->vddpos);
++		if (ret)
++			goto err_vddio;
++	}
++
++	if (ctx->vddneg) {
++		ret = regulator_enable(ctx->vddneg);
++		if (ret)
++			goto err_vddpos;
++	}
++
++	lime_ft8719_truly_reset(ctx);
++
++	ret = lime_ft8719_truly_on(ctx);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize panel: %d\n", ret);
++		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		goto err_regs;
++	}
++
++	ctx->prepared = true;
++
++	return 0;
++
++err_regs:
++	if (ctx->vddneg)
++		regulator_disable(ctx->vddneg);
++err_vddpos:
++	if (ctx->vddpos)
++		regulator_disable(ctx->vddpos);
++err_vddio:
++	regulator_disable(ctx->vddio);
++
++	return ret;
++}
++
++static int lime_ft8719_truly_unprepare(struct drm_panel *panel)
++{
++	struct lime_ft8719_truly *ctx = to_lime_ft8719_truly(panel);
++
++	if (!ctx->prepared)
++		return 0;
++
++	ctx->prepared = false;
++
++	lime_ft8719_truly_off(ctx);
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++
++	if (ctx->vddneg)
++		regulator_disable(ctx->vddneg);
++	if (ctx->vddpos)
++		regulator_disable(ctx->vddpos);
++	regulator_disable(ctx->vddio);
++
++	return 0;
++}
++
++static const struct drm_display_mode lime_ft8719_truly_mode = {
++	.clock = (1080 + 50 + 4 + 32) * (2340 + 112 + 4 + 26) * 60 / 1000,
++	.hdisplay = 1080,
++	.hsync_start = 1080 + 50,
++	.hsync_end = 1080 + 50 + 4,
++	.htotal = 1080 + 50 + 4 + 32,
++	.vdisplay = 2340,
++	.vsync_start = 2340 + 112,
++	.vsync_end = 2340 + 112 + 4,
++	.vtotal = 2340 + 112 + 4 + 26,
++	.width_mm = 68,
++	.height_mm = 148,
++};
++
++static int lime_ft8719_truly_get_modes(struct drm_panel *panel,
++				       struct drm_connector *connector)
++{
++	struct drm_display_mode *mode;
++
++	mode = drm_mode_duplicate(connector->dev, &lime_ft8719_truly_mode);
++	if (!mode)
++		return -ENOMEM;
++
++	drm_mode_set_name(mode);
++
++	mode->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
++	connector->display_info.width_mm = mode->width_mm;
++	connector->display_info.height_mm = mode->height_mm;
++	drm_mode_probed_add(connector, mode);
++
++	return 1;
++}
++
++static const struct drm_panel_funcs lime_ft8719_truly_panel_funcs = {
++	.prepare = lime_ft8719_truly_prepare,
++	.unprepare = lime_ft8719_truly_unprepare,
++	.get_modes = lime_ft8719_truly_get_modes,
++};
++
++static struct regulator *lime_ft8719_truly_get_regulator(struct device *dev,
++							 const char *name,
++							 bool required)
++{
++	struct regulator *reg;
++
++	reg = required ? devm_regulator_get(dev, name)
++		       : devm_regulator_get_optional(dev, name);
++
++	if (IS_ERR(reg))
++		return reg;
++
++	return reg;
++}
++
++static int lime_ft8719_truly_probe(struct mipi_dsi_device *dsi)
++{
++	struct device *dev = &dsi->dev;
++	struct lime_ft8719_truly *ctx;
++	struct backlight_properties props = {
++		.type = BACKLIGHT_RAW,
++		.brightness = LIME_FT8719_MAX_BRIGHTNESS,
++		.max_brightness = LIME_FT8719_MAX_BRIGHTNESS,
++	};
++	int ret;
++
++	ctx = devm_drm_panel_alloc(dev, struct lime_ft8719_truly, panel,
++				   &lime_ft8719_truly_panel_funcs,
++				   DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(ctx))
++		return PTR_ERR(ctx);
++
++	ctx->vddio = lime_ft8719_truly_get_regulator(dev, "vddio", true);
++	if (IS_ERR(ctx->vddio))
++		return dev_err_probe(dev, PTR_ERR(ctx->vddio),
++				     "Failed to get vddio regulator\n");
++
++	ctx->vddpos = lime_ft8719_truly_get_regulator(dev, "vddpos", false);
++	if (IS_ERR(ctx->vddpos) && PTR_ERR(ctx->vddpos) != -ENODEV)
++		return dev_err_probe(dev, PTR_ERR(ctx->vddpos),
++				     "Failed to get vddpos regulator\n");
++	if (IS_ERR(ctx->vddpos))
++		ctx->vddpos = NULL;
++
++	ctx->vddneg = lime_ft8719_truly_get_regulator(dev, "vddneg", false);
++	if (IS_ERR(ctx->vddneg) && PTR_ERR(ctx->vddneg) != -ENODEV)
++		return dev_err_probe(dev, PTR_ERR(ctx->vddneg),
++				     "Failed to get vddneg regulator\n");
++	if (IS_ERR(ctx->vddneg))
++		ctx->vddneg = NULL;
++
++	ret = regulator_set_load(ctx->vddio, 62000);
++	if (ret)
++		dev_dbg(dev, "Failed to set vddio load: %d\n", ret);
++
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
++				     "Failed to get reset-gpios\n");
++
++	ctx->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, ctx);
++
++	dsi->lanes = 4;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO |
++			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
++
++	ctx->backlight = devm_backlight_device_register(dev, "lime-ft8719-truly",
++							dev, ctx,
++							&lime_ft8719_truly_bl_ops,
++							&props);
++	if (IS_ERR(ctx->backlight))
++		return dev_err_probe(dev, PTR_ERR(ctx->backlight),
++				     "Failed to register backlight\n");
++
++	drm_panel_add(&ctx->panel);
++
++	ret = mipi_dsi_attach(dsi);
++	if (ret < 0) {
++		dev_err(dev, "Failed to attach to DSI host: %d\n", ret);
++		drm_panel_remove(&ctx->panel);
++		return ret;
++	}
++
++	return 0;
++}
++
++static void lime_ft8719_truly_remove(struct mipi_dsi_device *dsi)
++{
++	struct lime_ft8719_truly *ctx = mipi_dsi_get_drvdata(dsi);
++	int ret;
++
++	ret = mipi_dsi_detach(dsi);
++	if (ret < 0)
++		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
++
++	drm_panel_remove(&ctx->panel);
++}
++
++static const struct of_device_id lime_ft8719_truly_of_match[] = {
++	{ .compatible = "xiaomi,lime-ft8719-truly" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, lime_ft8719_truly_of_match);
++
++static struct mipi_dsi_driver lime_ft8719_truly_driver = {
++	.probe = lime_ft8719_truly_probe,
++	.remove = lime_ft8719_truly_remove,
++	.driver = {
++		.name = "panel-xiaomi-lime-ft8719-truly",
++		.of_match_table = lime_ft8719_truly_of_match,
++	},
++};
++module_mipi_dsi_driver(lime_ft8719_truly_driver);
++
++MODULE_AUTHOR("Joel Selvaraj <jo@jsfamily.in>");
++MODULE_AUTHOR("lime mainline port");
++MODULE_DESCRIPTION("DRM driver for Xiaomi lime Truly FT8719 video mode DSI panel");
++MODULE_LICENSE("GPL v2");
