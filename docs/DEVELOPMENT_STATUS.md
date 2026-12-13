@@ -51,6 +51,18 @@ The GreenForce merge contains generic maintenance fixes, including ARM64 early m
 
 CIP describes its 4.19 SLTS maintenance horizon through January 2029. This gives the existing 4.19 vendor-kernel line a continuing upstream-maintenance reference, but does not itself guarantee Android driver or device stability.
 
+## Audited CIP137 backports applied on this work branch
+
+Commit `2e2f9b987c1f1fd9e9e5658b31e77e05ff47bb92` ports five narrowly scoped changes from the CIP137/GreenForce reference after checking the exact target functions against this tree:
+
+- `drivers/clk/qcom/common.c`: report `-ENOMEM` for failed fixed-clock/factor allocations.
+- `drivers/clk/qcom/gdsc.c`: propagate negative regmap/status-read errors instead of treating them as a successful powered state; remove genpd subdomains in reverse registration order.
+- `drivers/dma/qcom/bam_dma.c`: disable runtime-PM autosuspend before forced suspend during removal.
+- `drivers/cpufreq/cpufreq.c`: zero-initialize the policy CPU mask and initialize the policy rwsem before exposing its kobject.
+- `arch/arm64/include/asm/fixmap.h`: reserve the additional page required for unaligned early_ioremap ranges.
+
+These are selected maintenance fixes, not a claim that the full CIP137 tag was merged. Their provenance is [GreenForce CIP137 merge](https://github.com/greenforce-project/kernel_xiaomi_citrus_sm6115/commit/a8fd06e62504fffeb118cad02725dfde13f489cb). The fixes still require successful CI compilation and runtime testing on the device before being called stable.
+
 ## Engineering rules
 
 1. Keep the existing `16.0` branch untouched.
