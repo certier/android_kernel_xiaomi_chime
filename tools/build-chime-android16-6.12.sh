@@ -64,21 +64,28 @@ grep -Fqx "$TOUCH_ENTRY" "$TOUCH_MAKEFILE" || {
     exit 1
 }
 
-# Apply the board DTS and PM6125 binding patch only after the touch driver exists.
+# Apply the board DTS, PM6125 and binding hunks, excluding only the
+# Qualcomm DTS Makefile hunk. The 7.4 port maintainer notes that this line may
+# need to be re-added manually on newer kernel trees.
 PATCH="$PORT_DIR/patches/0001-arm64-dts-qcom-xiaomi-lime.patch"
 echo "Checking $PATCH"
-git -C "$SRC_DIR" apply --check "$PATCH"
-git -C "$SRC_DIR" apply "$PATCH"
+git -C "$SRC_DIR" apply --check --exclude='arch/arm64/boot/dts/qcom/Makefile' "$PATCH"
+git -C "$SRC_DIR" apply --exclude='arch/arm64/boot/dts/qcom/Makefile' "$PATCH"
+
+QCOM_DTS_MAKEFILE="$SRC_DIR/arch/arm64/boot/dts/qcom/Makefile"
+DTB_ENTRY='dtb-$(CONFIG_ARCH_QCOM) += sm6115-xiaomi-lime.dtb'
+if ! grep -Fqx "$DTB_ENTRY" "$QCOM_DTS_MAKEFILE"; then
+    printf '\n%s\n' "$DTB_ENTRY" >> "$QCOM_DTS_MAKEFILE"
+fi
+grep -Fqx "$DTB_ENTRY" "$QCOM_DTS_MAKEFILE" || {
+    echo "ERROR: failed to register the SM6115 lime DTB in qcom/Makefile" >&2
+    exit 1
+}
 
 # Replace the older DTS bundled in patch 0001 with the complete current board
 # description, including display/touch, Bluetooth, audio and CAMSS nodes.
 install -D "$PORT_DIR/sm6115-xiaomi-lime.dts" \
     "$SRC_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dts"
-
-grep -q 'sm6115-xiaomi-lime.dtb' "$SRC_DIR/arch/arm64/boot/dts/qcom/Makefile" || {
-    echo "ERROR: lime DTB is not registered in the Qualcomm DTS Makefile" >&2
-    exit 1
-}
 
 echo "== Merge Android GKI and SM6115 device configuration =="
 "$SRC_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
