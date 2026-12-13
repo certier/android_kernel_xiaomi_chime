@@ -65,10 +65,10 @@ The BAM-DMA hunk from the reference merge was removed from this work branch afte
 
 ### Build validation so far
 
-- CI run #9 compiled and linked `vmlinux` and generated `arch/arm64/boot/Image.gz`.
-- The job failed after compilation because the original packaging script incorrectly required at least one `.ko` file. The build log reported `MODPOST 0 modules`; the target config has no evidence of enabled loadable modules, and the reviewed device-tree `BoardConfig.mk` does not declare vendor kernel modules.
-- The build script has been updated to skip `modules_install` when the merged config contains no `=m` entries, while still failing if module options are enabled but no modules are installed.
-- A new workflow run is pending. No complete artifact has yet been confirmed, and no device boot or hardware test has occurred.
+- Workflow run [#14](https://github.com/certier/android_kernel_xiaomi_chime/actions/runs/49109026568) completed successfully on commit `a0d9a1b4b562aa8f18b4afe16622542c20acb490`.
+- The CI log confirms Linux `4.19.325-valeryn-cip131-st15`, linked `vmlinux`, and a non-empty, gzip-validated `Image.gz`; the build produced zero loadable modules, so module installation was correctly skipped.
+- CI uploaded compile-only artifacts with a SHA-256 manifest. The artifact is [available for download](https://github.com/certier/android_kernel_xiaomi_chime/actions/runs/49109026568/artifacts/16674838684) until 27 December 2026.
+- This is evidence that the configured kernel source compiles in CI. It is not a boot image and has not been tested on the Redmi 9T. No device boot or hardware test has occurred.
 
 ## Engineering rules
 
