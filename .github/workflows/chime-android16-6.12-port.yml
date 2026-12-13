@@ -33,13 +33,23 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential ca-certificates curl flex \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
-            clang lld kmod libdw-dev libelf-dev libncurses-dev libssl-dev pkg-config python3 rsync tar \
+            clang lld llvm-18 kmod libdw-dev libelf-dev libncurses-dev libssl-dev pkg-config python3 rsync tar \
             xz-utils zlib1g-dev
 
-      - name: Verify toolchain and script
+      - name: Prepare LLVM binutils and verify toolchain
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/llvm-bin"
+          for tool in ar nm objcopy objdump readelf size strip; do
+            source="/usr/bin/llvm-${tool}-18"
+            test -x "$source"
+            ln -sf "$source" "$RUNNER_TEMP/llvm-bin/llvm-$tool"
+          done
+          echo "$RUNNER_TEMP/llvm-bin" >> "$GITHUB_PATH"
           clang --version
           ld.lld --version
+          llvm-nm --version
+          llvm-objcopy --version
           bash -n tools/build-chime-android16-6.12.sh
 
       - name: Build Android 16 GKI 6.12 and SM6115 lime DTB
