@@ -61,8 +61,10 @@ missing DTB fails the workflow. A successful workflow is compile evidence only.
 - The old 4.19 vendor .ko modules are not reused. Their kernel ABI is
   incompatible with 6.12 until each module is rebuilt or replaced.
 - The ST21NFC I2C driver and its existing `/dev/st21nfc` ioctl ABI are carried
-  over from the 16.0 source, adapted to the 6.12 I2C and uaccess APIs. Its
-  compile and physical NFC behavior remain CI/device validation gates.
+  over from the 16.0 source, adapted to the 6.12 I2C and uaccess APIs. GKI's
+  RFKILL tristate constrains NFC to a module in this configuration, so the
+  build explicitly verifies `st21nfc.ko` is installed. Physical NFC behavior
+  remains a device-validation gate.
 - This initial phase does not build a boot.img, vendor_boot.img, dtbo.img,
   vendor_dlkm.img, or flashable ZIP.
 - The Android vendor HAL stack has not yet been validated against mainline
