@@ -46,6 +46,7 @@ jobs:
             ln -sf "$source" "$RUNNER_TEMP/llvm-bin/llvm-$tool"
           done
           echo "$RUNNER_TEMP/llvm-bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/llvm-bin:$PATH"
           clang --version
           ld.lld --version
           llvm-nm --version
