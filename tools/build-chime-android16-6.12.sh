@@ -171,8 +171,7 @@ echo "Verified real kernel release: $KERNEL_RELEASE"
 
 echo "== Build Android 16 kernel, loadable modules and lime device tree =="
 make -C "$SRC_DIR" O="$OUT_DIR" -j"$JOBS" \
-    Image.gz modules \
-    arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dtb
+    Image.gz modules dtbs
 
 IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz"
 DTB="$OUT_DIR/arch/arm64/boot/dts/qcom/sm6115-xiaomi-lime.dtb"
