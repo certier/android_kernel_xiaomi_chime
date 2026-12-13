@@ -12,7 +12,7 @@ JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}"
 BASE_CONFIG="$ROOT_DIR/arch/arm64/configs/vendor/bengal-perf_defconfig"
 DEVICE_FRAGMENT="$ROOT_DIR/arch/arm64/configs/vendor/xiaomi/lime.config"
 
-for required in make clang tar sha256sum; do
+for required in make clang tar sha256sum gzip depmod; do
     command -v "$required" >/dev/null 2>&1 || {
         echo "ERROR: required tool not found: $required" >&2
         exit 1
@@ -55,6 +55,35 @@ IMAGE="$OUT_DIR/arch/arm64/boot/Image.gz"
     echo "ERROR: build did not produce a non-empty Image.gz" >&2
     exit 1
 }
+gzip -t "$IMAGE"
+grep -q '^CONFIG_MODULES=y
+
+{
+    echo "repository=$(git -C "$ROOT_DIR" remote get-url origin 2>/dev/null || echo unknown)"
+    echo "commit=$(git -C "$ROOT_DIR" rev-parse HEAD)"
+    echo "kernel_release=$KERNEL_RELEASE"
+    echo "clang_version=$(clang --version | head -n 1)"
+    echo "dtb_count=$DTB_COUNT"
+    echo "module_count=$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
+    echo "config_base=vendor/bengal-perf_defconfig"
+    echo "config_fragment=vendor/xiaomi/lime.config"
+    echo "arch=$ARCH"
+    echo "llvm=$LLVM"
+    echo "llvm_ias=$LLVM_IAS"
+    echo "build_timestamp=$KBUILD_BUILD_TIMESTAMP"
+} > "$DIST_DIR/build-info.txt"
+
+(
+    cd "$DIST_DIR"
+    sha256sum Image.gz kernel.config build-info.txt device-tree-blobs.tar.gz kernel-modules.tar.gz > SHA256SUMS
+)
+
+echo "Build outputs saved to: $DIST_DIR"
+echo "This is a compile artifact only, not a tested or flashable release."
+ "$OUT_DIR/.config" || {
+    echo "ERROR: the merged chime config does not enable loadable modules" >&2
+    exit 1
+}
 
 KERNEL_RELEASE="$(make -s -C "$ROOT_DIR" O="$OUT_DIR" kernelrelease)"
 echo "Kernel release: $KERNEL_RELEASE"
@@ -62,16 +91,30 @@ echo "Kernel release: $KERNEL_RELEASE"
 mkdir -p "$DIST_DIR"
 cp "$IMAGE" "$DIST_DIR/Image.gz"
 cp "$OUT_DIR/.config" "$DIST_DIR/kernel.config"
-[[ -f "$OUT_DIR/System.map" ]] && cp "$OUT_DIR/System.map" "$DIST_DIR/System.map"
-[[ -f "$OUT_DIR/Module.symvers" ]] && cp "$OUT_DIR/Module.symvers" "$DIST_DIR/Module.symvers"
+[[ -s "$OUT_DIR/System.map" ]] && cp "$OUT_DIR/System.map" "$DIST_DIR/System.map"
+[[ -s "$OUT_DIR/Module.symvers" ]] && cp "$OUT_DIR/Module.symvers" "$DIST_DIR/Module.symvers"
 
-if [[ -d "$OUT_DIR/arch/arm64/boot/dts" ]]; then
-    tar -czf "$DIST_DIR/device-tree-blobs.tar.gz" \
-        -C "$OUT_DIR" arch/arm64/boot/dts
+DTB_DIR="$OUT_DIR/arch/arm64/boot/dts"
+DTB_COUNT=0
+if [[ -d "$DTB_DIR" ]]; then
+    DTB_COUNT="$(find "$DTB_DIR" -type f -name '*.dtb' | wc -l)"
 fi
+[[ "$DTB_COUNT" -gt 0 ]] || {
+    echo "ERROR: no DTB files were produced" >&2
+    exit 1
+}
+tar -czf "$DIST_DIR/device-tree-blobs.tar.gz" -C "$OUT_DIR/arch/arm64/boot" dts
 
-find "$OUT_DIR" -type f -name '*.ko' -print0 | \
-    tar --null -T - -czf "$DIST_DIR/kernel-modules.tar.gz" 2>/dev/null || true
+MODULES_ROOT="$DIST_DIR/modules"
+make -C "$ROOT_DIR" O="$OUT_DIR" \
+    INSTALL_MOD_PATH="$MODULES_ROOT" INSTALL_MOD_STRIP=1 modules_install
+MODULES_DIR="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
+[[ -d "$MODULES_DIR" ]] || {
+    echo "ERROR: modules_install did not create $MODULES_DIR" >&2
+    exit 1
+}
+tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
+rm -rf "$MODULES_ROOT"
 
 {
     echo "repository=$(git -C "$ROOT_DIR" remote get-url origin 2>/dev/null || echo unknown)"
