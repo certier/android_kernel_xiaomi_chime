@@ -195,9 +195,22 @@ for symbol in \
     MMC_SDHCI_MSM SCSI_UFS_QCOM USB_DWC3_QCOM \
     USERFAULTFD XFRM_MIGRATE SONY_FF CRYPTO_CHACHA20POLY1305 \
     NVMEM_QCOM_QFPROM QCOM_TSENS QCOM_SPMI_TEMP_ALARM \
-    I2C GPIOLIB NFC NFC_ST21NFC; do
+    I2C GPIOLIB; do
     require_config "$symbol"
 done
+
+# NFC core and ST21NFC are tristates. Android GKI may constrain them to
+# modules when RFKILL=m; either built-in or modular is valid.
+require_tristate_enabled() {
+    local symbol="$1"
+    grep -Fqx "CONFIG_${symbol}=y" "$OUT_DIR/.config" ||
+        grep -Fqx "CONFIG_${symbol}=m" "$OUT_DIR/.config" || {
+            echo "ERROR: required tristate CONFIG_${symbol} is disabled" >&2
+            exit 1
+        }
+}
+require_tristate_enabled NFC
+require_tristate_enabled NFC_ST21NFC
 
 KERNEL_RELEASE="$(make -s -C "$SRC_DIR" O="$OUT_DIR" kernelrelease)"
 case "$KERNEL_RELEASE" in
@@ -240,6 +253,17 @@ MODULE_COUNT="$(find "$MODULES_DIR" -type f -name '*.ko' | wc -l)"
     echo "ERROR: no loadable modules were produced" >&2
     exit 1
 }
+if grep -Fqx "CONFIG_NFC_ST21NFC=m" "$OUT_DIR/.config"; then
+    NFC_MODULE="$(find "$MODULES_DIR" -type f -name 'st21nfc.ko' -print -quit)"
+    [[ -n "$NFC_MODULE" && -s "$NFC_MODULE" ]] || {
+        echo "ERROR: CONFIG_NFC_ST21NFC=m but st21nfc.ko was not installed" >&2
+        exit 1
+    }
+    echo "Verified ST21NFC module: $NFC_MODULE"
+elif ! grep -Fqx "CONFIG_NFC_ST21NFC=y" "$OUT_DIR/.config"; then
+    echo "ERROR: ST21NFC is neither built-in nor present as a module" >&2
+    exit 1
+fi
 tar -czf "$DIST_DIR/kernel-modules.tar.gz" -C "$MODULES_ROOT" lib
 rm -rf "$MODULES_ROOT"
 
