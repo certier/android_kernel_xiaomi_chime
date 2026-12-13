@@ -37,9 +37,10 @@ This branch carries the port's:
 Patch provenance is preserved in the patches directory. The workflow applies
 them in the order used by the hardware-tested 7.4-rc6 recipe, then replaces
 the early DTS with the complete current board DTS. The Novatek driver source
-and Kconfig hunks are applied strictly; its single Makefile registration line
-is added separately because Android 6.12 moved the surrounding Makefile
-entries after the original 7.4-rc6 patch was authored.
+and Kconfig hunks are applied strictly; its Kbuild registration line is added
+separately because Android 6.12 moved the surrounding Makefile entries. The
+Qualcomm DTB Makefile hunk is also handled explicitly, as noted by the port
+author, while the DTS/PM6125/binding hunks remain strict.
 
 ## Build and validation
 
