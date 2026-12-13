@@ -160,7 +160,14 @@ for symbol in \
 done
 
 KERNEL_RELEASE="$(make -s -C "$SRC_DIR" O="$OUT_DIR" kernelrelease)"
-echo "Kernel release: $KERNEL_RELEASE"
+case "$KERNEL_RELEASE" in
+    6.12.*) ;;
+    *)
+        echo "ERROR: expected a real Linux 6.12 kernel, got $KERNEL_RELEASE" >&2
+        exit 1
+        ;;
+esac
+echo "Verified real kernel release: $KERNEL_RELEASE"
 
 echo "== Build Android 16 kernel, loadable modules and lime device tree =="
 make -C "$SRC_DIR" O="$OUT_DIR" -j"$JOBS" \
