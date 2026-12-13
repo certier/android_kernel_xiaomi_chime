@@ -1,0 +1,67 @@
+name: Chime Android 16 GKI 6.12 port
+
+on:
+  push:
+    branches:
+      - work/chime-android16-6.12-port
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chime-android16-6.12-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Check out port branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            port/android16-6.12
+            tools
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ca-certificates curl flex \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            clang lld llvm-18 kmod libdw-dev libelf-dev libncurses-dev libssl-dev pkg-config python3 rsync tar \
+            xz-utils zlib1g-dev
+
+      - name: Prepare LLVM binutils and verify toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/llvm-bin"
+          for tool in ar nm objcopy objdump readelf size strip; do
+            source="/usr/bin/llvm-${tool}-18"
+            test -x "$source"
+            ln -sf "$source" "$RUNNER_TEMP/llvm-bin/llvm-$tool"
+          done
+          echo "$RUNNER_TEMP/llvm-bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/llvm-bin:$PATH"
+          clang --version
+          ld.lld --version
+          llvm-nm --version
+          llvm-objcopy --version
+          bash -n tools/build-chime-android16-6.12.sh
+
+      - name: Build Android 16 GKI 6.12 and SM6115 lime DTB
+        run: |
+          chmod +x tools/build-chime-android16-6.12.sh
+          tools/build-chime-android16-6.12.sh
+
+      - name: Upload compile-only port artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chime-android16-gki-6.12
+          path: dist/android16-6.12/
+          if-no-files-found: error
+          retention-days: 14

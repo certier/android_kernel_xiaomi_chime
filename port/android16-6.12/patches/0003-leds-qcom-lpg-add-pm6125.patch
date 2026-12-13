@@ -1,0 +1,18 @@
+--- a/drivers/leds/rgb/leds-qcom-lpg.c
++++ b/drivers/leds/rgb/leds-qcom-lpg.c
+@@ -1819,7 +1819,15 @@
+ 	},
+ };
+ 
++static const struct lpg_data pm6125_lpg_data = {
++	.num_channels = 1,
++	.channels = (const struct lpg_channel_data[]) {
++		{ .base = 0xb300 },
++	},
++};
++
+ static const struct of_device_id lpg_of_table[] = {
++	{ .compatible = "qcom,pm6125-lpg", .data = &pm6125_lpg_data },
+ 	{ .compatible = "qcom,pm660l-lpg", .data = &pm660l_lpg_data },
+ 	{ .compatible = "qcom,pm8150b-lpg", .data = &pm8150b_lpg_data },
+ 	{ .compatible = "qcom,pm8150l-lpg", .data = &pm8150l_lpg_data },
